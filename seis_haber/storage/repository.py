@@ -8,10 +8,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from sqlalchemy import Engine, func, insert, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import Engine, delete, func, insert, select, update
+from sqlalchemy.exc import IntegrityError, OperationalError
 
-from .models import RawRecordModel, SourceRunModel
+from seis_haber.inspection.engine import InspectionTransientError
+from .models import InspectedArticleModel, RawRecordModel, SourceRunModel
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,6 +186,95 @@ class RawRecordRepository:
                     value = record[field]
                     record[field] = value.replace(tzinfo=timezone.utc).isoformat() if value else None
                 yield record
+
+    def pending_records(self, limit: int) -> Iterator[dict[str, Any]]:
+        """Read pending raw rows in stable order for inspection."""
+        return self._iter_inspection_records(limit, pending_only=True)
+
+    def records(self, limit: int) -> Iterator[dict[str, Any]]:
+        """Read raw rows for explicit reprocessing without contacting sources."""
+        return self._iter_inspection_records(limit, pending_only=False)
+
+    def _iter_inspection_records(self, limit: int, *, pending_only: bool) -> Iterator[dict[str, Any]]:
+        if type(limit) is not int or limit < 1:
+            raise ValueError("limit must be a positive integer")
+        statement = select(RawRecordModel).order_by(RawRecordModel.id).limit(limit)
+        if pending_only:
+            statement = statement.where(RawRecordModel.inspection_status == "pending")
+        with self.engine.connect() as connection:
+            rows = connection.execute(statement).scalars()
+            for row in rows:
+                yield {
+                    "id": row.id,
+                    "source_id": row.source_id,
+                    "source_item_id": row.source_item_id,
+                    "canonical_url": row.canonical_url,
+                    "schema_version": row.schema_version,
+                    "title": row.title,
+                    "published_at": row.published_at.replace(tzinfo=timezone.utc) if row.published_at else None,
+                    "collected_at": row.collected_at.replace(tzinfo=timezone.utc),
+                    "raw_payload": row.raw_payload,
+                }
+
+    def persist_inspection(self, result: Any) -> None:
+        """Persist a row outcome idempotently for the inspection schema version."""
+        try:
+            self._persist_inspection(result)
+        except OperationalError as exc:
+            raise InspectionTransientError("transient database error during inspection") from exc
+
+    def _persist_inspection(self, result: Any) -> None:
+        with self.engine.begin() as connection:
+            connection.execute(
+                update(RawRecordModel)
+                .where(RawRecordModel.id == result.raw_record_id)
+                .values(inspection_status=result.status, inspection_error=result.error)
+            )
+            if result.status != "inspected":
+                connection.execute(
+                    delete(InspectedArticleModel).where(
+                        InspectedArticleModel.raw_record_id == result.raw_record_id,
+                        InspectedArticleModel.inspection_schema_version == 1,
+                    )
+                )
+                return
+            existing = connection.execute(
+                select(InspectedArticleModel.id).where(
+                    InspectedArticleModel.raw_record_id == result.raw_record_id,
+                    InspectedArticleModel.inspection_schema_version == 1,
+                )
+            ).scalar_one_or_none()
+            payload = dict(result.payload or {})
+            values = {
+                "source_id": result.source_id,
+                "canonical_url": result.canonical_url,
+                "title": result.title,
+                "normalized_payload": payload,
+            }
+            if existing is None:
+                connection.execute(
+                    InspectedArticleModel.__table__.insert().values(
+                        raw_record_id=result.raw_record_id,
+                        inspection_schema_version=1,
+                        **values,
+                    )
+                )
+            else:
+                connection.execute(
+                    update(InspectedArticleModel)
+                    .where(InspectedArticleModel.id == existing)
+                    .values(**values)
+                )
+
+    def has_fingerprint(self, source_id: str, fingerprint: str, exclude_raw_id: int) -> bool:
+        """Check previously inspected records within the same source only."""
+        statement = select(InspectedArticleModel.id).where(
+            InspectedArticleModel.source_id == source_id,
+            InspectedArticleModel.raw_record_id != exclude_raw_id,
+            InspectedArticleModel.normalized_payload["fingerprint"].as_string() == fingerprint,
+        ).limit(1)
+        with self.engine.connect() as connection:
+            return connection.execute(statement).first() is not None
 
     def export_jsonl(self, source_id: str, destination: str | Path) -> int:
         """Export a source's stored schema-v1 records as stable UTF-8 JSONL."""
