@@ -133,6 +133,20 @@ class RawRecordRepository:
             if result.rowcount != 1:
                 raise ValueError(f"run {run_id} does not exist or is already finished")
 
+    def recover_interrupted_runs(self) -> int:
+        """Mark persisted running passes failed after a single scheduler restarts."""
+        with self.engine.begin() as connection:
+            result = connection.execute(
+                update(SourceRunModel)
+                .where(SourceRunModel.status == "running")
+                .values(
+                    status="failed",
+                    error="interrupted by process shutdown",
+                    finished_at=func.current_timestamp(),
+                )
+            )
+            return max(result.rowcount, 0)
+
     def store_many(self, records: Iterable[RawRecord | object]) -> int:
         """Store a batch atomically, skipping duplicates and preserving first payloads.
 
