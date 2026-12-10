@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Metadata-only excerpt from the live Cloudflare Changelog RSS response verified 2026-12-10. -->
+<rss version="2.0">
+  <channel>
+    <item>
+      <title>AI Gateway - Receive spend alerts for AI Gateway policies</title>
+      <link>https://developers.cloudflare.com/changelog/post/2026-12-10-policy-spend-alerts/</link>
+      <pubDate>Thu, 10 Dec 2026 00:00:00 GMT</pubDate>
+      <guid isPermaLink="true">https://developers.cloudflare.com/changelog/post/2026-12-10-policy-spend-alerts/</guid>
+    </item>
+  </channel>
+</rss>
