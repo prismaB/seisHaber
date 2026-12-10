@@ -1,8 +1,8 @@
 # Development Tasks
 
 - [x] Architecture review (owner approved 2026-12-10; docs only, no application code)
-- [ ] Core contract and HTTP client
-- [ ] MySQL storage
+- [x] Core contract and HTTP client (27 tests passed)
+- [x] MySQL storage (10 tests passed; live MySQL integration skipped because `MYSQL_TEST_URL` is unavailable)
 - [ ] Cloudflare module
 - [ ] GitHub module
 - [ ] Hacker News module

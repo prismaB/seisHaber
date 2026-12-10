@@ -23,7 +23,7 @@
 - Article contract v1: `schema_version`, `source_id`, nullable
   `source_item_id`, nullable `canonical_url`, `title`, nullable UTC
   `published_at`, UTC `collected_at`, and optional/nullable `raw_payload`.
-  Inspection output is a separate versioned record linked to the raw record.
+  Inspection output is a separately versioned record linked to the raw record.
 - Package boundaries: `core`, `collectors/<source_id>`, `storage`,
   `inspection`, `cli`/`runner`, and `exports`, as defined in
   `docs/ARCHITECTURE.md`.
