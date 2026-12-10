@@ -1,5 +1,7 @@
 """Transactional raw record persistence and reproducible JSONL export."""
 
+from __future__ import annotations
+
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone

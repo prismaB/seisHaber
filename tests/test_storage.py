@@ -17,6 +17,8 @@ from seis_haber.storage.models import Base, RawRecordModel
 from seis_haber.storage.repository import RawRecord, RawRecordRepository
 
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
 def record(**updates) -> RawRecord:
     values = {
         "source_id": "example",
@@ -182,6 +184,7 @@ def test_migration_generates_mysql_ddl() -> None:
         check=True,
         capture_output=True,
         text=True,
+        cwd=PROJECT_ROOT,
     )
     assert "CREATE TABLE raw_records" in result.stdout
     assert "CREATE TABLE inspected_articles" in result.stdout
@@ -198,7 +201,7 @@ def test_mysql_migration_duplicates_transactions_and_export(tmp_path: Path) -> N
     engine = make_engine(MYSQL_URL)
     try:
         env = dict(os.environ, DATABASE_URL=MYSQL_URL)
-        subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True, env=env)
+        subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True, env=env, cwd=PROJECT_ROOT)
         assert {"raw_records", "source_runs", "inspected_articles"}.issubset(inspect(engine).get_table_names())
 
         repository = RawRecordRepository(engine)
