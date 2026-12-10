@@ -1,84 +1,98 @@
-"""Run one manual Hacker News collection pass."""
+"""Run one manual collection pass for a selected source."""
 
 import argparse
 from collections.abc import Sequence
 from dataclasses import replace
+import os
 from pathlib import Path
 import sys
 import tomllib
 
-from collectors.hackernews import HackerNewsAPIError, HackerNewsCollector, HackerNewsConfig
+from collectors.cloudflare import CloudflareRSSCollector
+from collectors.cloudflare_config import DEFAULT_CLOUDFLARE_FEEDS, DEFAULT_USER_AGENT
+from collectors.hackernews import HackerNewsCollector, HackerNewsConfig
+from seis_haber.operations import open_repository
 from seishaber.parsing import clean_text
 
 
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config" / "hackernews.toml"
+CLOUDFLARE_FEEDS = {feed.source_id: feed for feed in DEFAULT_CLOUDFLARE_FEEDS}
+SOURCES = ("hackernews", *CLOUDFLARE_FEEDS)
+
+
+def build_collector(source, *, config_path=DEFAULT_CONFIG, limit=None):
+    if limit is not None and not 1 <= limit <= 500:
+        raise ValueError("limit must be between 1 and 500")
+    if source == "hackernews":
+        with config_path.open("rb") as stream:
+            config = HackerNewsConfig(**tomllib.load(stream)["hackernews"])
+        return HackerNewsCollector(config if limit is None else replace(config, limit=limit))
+
+    return CloudflareRSSCollector(
+        CLOUDFLARE_FEEDS[source],
+        user_agent=os.environ.get("CLOUDFLARE_USER_AGENT", DEFAULT_USER_AGENT),
+        max_entries=30 if limit is None else limit,
+    )
+
+
+def collect_and_store(collector, repository):
+    from seis_haber.storage.repository import RawRecord
+
+    run_id = repository.start_run(collector.source_id)
+    try:
+        result, invalid = collector.collect_validated()
+        records = []
+        rejected = 0
+        for article in result.articles:
+            record = RawRecord.from_article(article)
+            try:
+                record.validated()
+            except ValueError as exc:
+                print(f"Storage rejected item {record.source_item_id!r}: {exc}", file=sys.stderr)
+                rejected += 1
+            else:
+                records.append(record)
+        inserted = repository.store_many(records)
+    except Exception as exc:
+        repository.finish_run(run_id, status="failed", error=type(exc).__name__)
+        raise
+    invalid_count = len(invalid) + rejected
+    repository.finish_run(
+        run_id, status="partial" if invalid_count else "succeeded",
+        collected_count=len(records), invalid_count=invalid_count,
+    )
+    print(f"{collector.source_id}: {inserted} new MySQL rows, {invalid_count} invalid.", file=sys.stderr)
+    return result, invalid
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Fetch and print Hacker News stories.")
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
-    parser.add_argument("--limit", type=int, help="Maximum number of item IDs to fetch (1–500).")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", choices=SOURCES, default="hackernews")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="Hacker News TOML path.")
+    parser.add_argument("--limit", type=int, help="Maximum number of source entries to read (1–500).")
     parser.add_argument("--store", action="store_true", help="Save valid stories to MySQL using DATABASE_URL.")
     args = parser.parse_args(argv)
 
     try:
-        with args.config.open("rb") as stream:
-            settings = tomllib.load(stream)["hackernews"]
-        config = HackerNewsConfig(**settings)
-        if args.limit is not None:
-            config = replace(config, limit=args.limit)
-        result, invalid = HackerNewsCollector(config).collect_validated()
-    except (HackerNewsAPIError, OSError, KeyError, TypeError, ValueError) as exc:
+        collector = build_collector(args.source, config_path=args.config, limit=args.limit)
+        if args.store:
+            with open_repository(exclusive=True) as (repository, _):
+                result, invalid = collect_and_store(collector, repository)
+        else:
+            result, invalid = collector.collect_validated()
+    except (ImportError, OSError, KeyError, TypeError, ValueError, RuntimeError) as exc:
         print(f"Collection failed: {exc}", file=sys.stderr)
         return 1
 
-    if args.store:
-        try:
-            inserted, rejected = _store(result.articles)
-        except (ImportError, ValueError, RuntimeError) as exc:
-            print(f"Storage failed: {exc}", file=sys.stderr)
-            return 1
-        print(f"New MySQL rows: {inserted}.", file=sys.stderr)
-        if rejected:
-            print(f"Records rejected by storage validation: {rejected}.", file=sys.stderr)
-
     for article in result.articles:
         title = clean_text(article.title) or article.title
-        print(f"[HN {article.source_item_id}] {title!r}")
+        print(f"[{article.source_id} {article.source_item_id or '-'}] {title!r}")
         if article.canonical_url:
             print(f"  {article.canonical_url!r}")
-    print(f"Stories: {len(result.articles)}. Invalid records: {len(invalid)}.", file=sys.stderr)
+    print(f"Stories: {len(result.articles)}. Invalid source records: {len(invalid)}.", file=sys.stderr)
+    if result.next_cursor is not None:
+        print("More source entries are available beyond this pass.", file=sys.stderr)
     return 0
-
-
-def _store(articles) -> tuple[int, int]:
-    from sqlalchemy.exc import SQLAlchemyError
-
-    from seis_haber.storage.database import make_engine
-    from seis_haber.storage.repository import RawRecord, RawRecordRepository
-
-    records = []
-    rejected = 0
-    for article in articles:
-        record = RawRecord.from_article(article)
-        try:
-            record.validated()
-        except ValueError as exc:
-            print(f"Storage rejected item {record.source_item_id!r}: {exc}", file=sys.stderr)
-            rejected += 1
-        else:
-            records.append(record)
-
-    try:
-        engine = make_engine()
-        try:
-            return RawRecordRepository(engine).store_many(records), rejected
-        finally:
-            engine.dispose()
-    except SQLAlchemyError as exc:
-        raise RuntimeError(
-            f"{type(exc).__name__}. Check MySQL connectivity, permissions and migrations."
-        ) from exc
 
 
 if __name__ == "__main__":

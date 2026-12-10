@@ -20,6 +20,7 @@ class Job:
     callback: JobCallback
     max_retries: int = 2
     retry_delay_seconds: float = 1.0
+    retry_if: Callable[[Exception], bool] | None = None
 
     def __post_init__(self) -> None:
         if not self.name.strip():
@@ -106,6 +107,8 @@ class Scheduler:
         started: list[str] = []
         with self._lock:
             for name, job in self.jobs.items():
+                if self._stop.is_set():
+                    break
                 last = self._last_started.get(name)
                 if name in self._active or (last is not None and current - last < job.interval_seconds):
                     continue
@@ -120,11 +123,17 @@ class Scheduler:
     def _run_job(self, job: Job) -> None:
         try:
             for attempt in range(job.max_retries + 1):
+                if self._stop.is_set():
+                    return
                 try:
                     job.callback()
                     return
                 except Exception as exc:
-                    if attempt >= job.max_retries or self._stop.is_set():
+                    if (
+                        attempt >= job.max_retries
+                        or self._stop.is_set()
+                        or (job.retry_if is not None and not job.retry_if(exc))
+                    ):
                         if self.on_failure is not None:
                             try:
                                 self.on_failure(job.name, exc)
@@ -138,9 +147,11 @@ class Scheduler:
                 self._active.discard(job.name)
                 self._threads.discard(threading.current_thread())
 
-    def run_forever(self) -> None:
+    def run_forever(self, *, before_dispatch: Callable[[], None] | None = None) -> None:
         self.start()
         while not self._stop.is_set():
+            if before_dispatch is not None:
+                before_dispatch()
             self.run_pending()
             self._stop.wait(self.poll_interval_seconds)
         self.wait()
