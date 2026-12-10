@@ -63,6 +63,24 @@ def test_exhausted_job_reports_failure():
     assert failures == [("broken", "failed")]
 
 
+def test_permanent_failure_is_not_retried():
+    attempts = []
+    failures = []
+
+    def fail():
+        attempts.append(1)
+        raise ValueError("permanent")
+
+    scheduler = Scheduler(
+        [Job("source", 10, fail, retry_if=lambda error: isinstance(error, OSError))],
+        on_failure=lambda name, error: failures.append(name),
+    )
+    scheduler.run_pending(now=1)
+    scheduler.wait()
+    assert attempts == [1]
+    assert failures == ["source"]
+
+
 def test_recovery_callback_runs_once_and_missed_jobs_run_after_restart():
     recovered = []
     calls = []

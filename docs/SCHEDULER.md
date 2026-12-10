@@ -1,17 +1,24 @@
 # Scheduler
 
-The scheduler is a single-process Linux component using standard-library
-threads. Configure each source and inspection job independently in
-config/scheduler.toml, then provide callbacks that invoke the existing
-collection or inspection entry points.
+Run `python -m seis_haber.schedule` in the configured virtual environment
+after migrating the database. Configure each supported source independently
+in `config/scheduler.toml`. The scheduler marks unfinished source runs as
+failed before dispatch and records the outcome of each new collection pass.
 
-On startup, wire the raw-record repository's
-recover_interrupted_runs method as the scheduler recovery callback. Wire a
-failure reporter as on_failure so exhausted retries are visible to the
-operator. SIGINT and SIGTERM request graceful shutdown; active callbacks are
-joined before the process exits.
+Jobs are due immediately at startup. Missed intervals are coalesced into one
+run. The HTTP client retries transient requests, and scheduler job retries
+apply only to transient source transport failures. Inspection retries
+transient persistence failures in its own engine. Exhausted source failures
+are reported on stderr while other sources continue. Database failures
+reported by a job stop the scheduler.
 
-Missed intervals are coalesced: after restart, each job becomes due immediately
-and runs once. Retries use bounded exponential delays. Overlap protection is
-within one scheduler process; deployment must run one scheduler instance until
-a shared cross-process lock is introduced and verified.
+SIGINT and SIGTERM stop dispatch and let active jobs finish. A MySQL named lock
+allows one scheduler or manual writer per database. Read-only exports can
+run concurrently. The scheduler checks lock ownership before dispatch.
+If the lock connection drops during a running callback, that callback may
+finish before shutdown. Keep one scheduler instance per database.
+
+A source pass stores a bounded set of recent entries. No historical backfill
+or persisted feed cursor is configured. Adjust the source limit and interval
+to the expected volume. Set `CLOUDFLARE_USER_AGENT` to include an operator
+contact URL or email before polling Cloudflare Status regularly.
