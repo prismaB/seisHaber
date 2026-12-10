@@ -2,7 +2,7 @@
 
 - [ ] Architecture review
 - [ ] Core contract and HTTP client
-- [ ] MySQL storage
+- [x] MySQL storage (10 tests passed; live MySQL integration skipped because `MYSQL_TEST_URL` is unavailable)
 - [ ] Cloudflare module
 - [ ] GitHub module
 - [ ] Hacker News module

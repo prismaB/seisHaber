@@ -13,10 +13,35 @@
 - Python by default, polyglot when justified
 - No web or AI implementation in the current phase
 
-## Pending
+## Accepted architecture decisions
 
-- Exact collector contract
-- Database schema and uniqueness strategy
-- Supported dependency versions
-- Scheduling implementation
-- Retry and recovery strategy
+- Collector contract: each source module exposes a stable `source_id` and a
+  bounded `collect(since, cursor)` operation returning common versioned
+  `CollectedArticle` records and an optional cursor. Collectors do not persist
+  records; the runner validates and writes them.
+- Article contract v1: `schema_version`, `source_id`, nullable
+  `source_item_id`, nullable `canonical_url`, `title`, nullable UTC
+  `published_at`, UTC `collected_at`, and optional/nullable `raw_payload`.
+  Inspection output is a separately versioned record linked to the raw record.
+- Package boundaries: `core`, `collectors/<source_id>`, `storage`,
+  `inspection`, `cli`/`runner`, and `exports`, as defined in
+  `docs/ARCHITECTURE.md`.
+- MySQL identity: unique source-scoped stable item ID when available; otherwise
+  source plus canonical URL when present. Do not deduplicate by title or merge
+  across publishers. Items without either identifier are retained without
+  deduplication. Keep first retained raw payload unchanged on a repeat fetch.
+- Failure isolation: record each source/run outcome and continue after
+  source-scoped failures; mark malformed items individually. Treat database
+  unavailability as a command-level failure. Retry only transient HTTP errors
+  with bounded attempts; use idempotent persistence for recovery.
+- Store raw collection records and normalized inspection results separately;
+  export JSONL as a reproducible projection from MySQL.
+
+## Still open
+
+- Exact dependencies and supported version ranges.
+- Concrete SQL column types, indexing and migration tooling details.
+- Scheduler implementation and deployment cadence.
+- Per-source endpoint verification, authentication, access limits and
+  retention permissions (tracked in `docs/SOURCES.md`).
+- Operational retention duration and backup policy.
