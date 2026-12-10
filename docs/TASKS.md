@@ -7,7 +7,7 @@
 - [ ] GitHub module (skipped at owner request)
 - [x] Hacker News module (verified 2026-12-10; 19 source tests passed; live API check passed)
 - [x] Inspection engine (reviewed; 8 inspection tests passed; SQL repository and live MySQL checks remain pending because SQLAlchemy is unavailable and Docker MySQL is deferred)
-- [ ] Scheduler
+- [x] Scheduler (reviewed; 7 scheduler tests passed; single-process deployment limitation documented)
 - [ ] Docker deployment
 - [ ] Integration verification
 
