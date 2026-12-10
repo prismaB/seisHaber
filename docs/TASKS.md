@@ -1,6 +1,6 @@
 # Development Tasks
 
-- [ ] Architecture review
+- [x] Architecture review (owner approved 2026-12-10; docs only, no application code)
 - [ ] Core contract and HTTP client
 - [ ] MySQL storage
 - [ ] Cloudflare module
