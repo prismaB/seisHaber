@@ -9,10 +9,11 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, event, inspect, text
+from sqlalchemy.exc import IntegrityError
 
 from seis_haber.inspection import InspectionEngine
 from seis_haber.storage.database import make_engine
-from seis_haber.storage.models import Base
+from seis_haber.storage.models import Base, RawRecordModel
 from seis_haber.storage.repository import RawRecord, RawRecordRepository
 
 
@@ -208,8 +209,19 @@ def test_mysql_migration_duplicates_transactions_and_export(tmp_path: Path) -> N
         assert repository.store_many([record(raw_payload={"later": True})]) == 0
         assert next(repository.iter_source("example"))["raw_payload"] == {"id": 1}
 
+        with engine.begin() as connection:
+            raw = RawRecordModel.__table__
+            with pytest.raises(IntegrityError) as duplicate:
+                with connection.begin_nested():
+                    connection.execute(raw.insert().values(record().validated()))
+            assert duplicate.value.orig.args[0] == 1062
+            connection.execute(raw.insert().values(record(source_id="other").validated()))
+
         export = tmp_path / "example.jsonl"
         assert repository.export_jsonl("example", export) == 1
-        assert json.loads(export.read_text(encoding="utf-8"))["source_item_id"] == "item-1"
+        exported = json.loads(export.read_text(encoding="utf-8"))
+        assert exported["source_item_id"] == "item-1"
+        assert exported["source_id"] == "example"
+        assert next(repository.iter_source("other"))["source_item_id"] == "item-1"
     finally:
         engine.dispose()

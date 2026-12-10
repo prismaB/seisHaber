@@ -10,14 +10,16 @@ import tomllib
 
 from collectors.cloudflare import CloudflareRSSCollector
 from collectors.cloudflare_config import DEFAULT_CLOUDFLARE_FEEDS, DEFAULT_USER_AGENT
+from collectors.github import GitHubBlogCollector, GitHubReleasesCollector
 from collectors.hackernews import HackerNewsCollector, HackerNewsConfig
+from collectors.huggingface import HuggingFaceBlogCollector
 from seis_haber.operations import open_repository
 from seishaber.parsing import clean_text
 
 
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config" / "hackernews.toml"
 CLOUDFLARE_FEEDS = {feed.source_id: feed for feed in DEFAULT_CLOUDFLARE_FEEDS}
-SOURCES = ("hackernews", *CLOUDFLARE_FEEDS)
+SOURCES = ("hackernews", *CLOUDFLARE_FEEDS, "github_blog", "github_releases", "huggingface_blog")
 
 
 def build_collector(source, *, config_path=DEFAULT_CONFIG, limit=None):
@@ -28,19 +30,30 @@ def build_collector(source, *, config_path=DEFAULT_CONFIG, limit=None):
             config = HackerNewsConfig(**tomllib.load(stream)["hackernews"])
         return HackerNewsCollector(config if limit is None else replace(config, limit=limit))
 
+    entry_limit = 30 if limit is None else limit
+    if source == "github_blog":
+        return GitHubBlogCollector(limit=entry_limit)
+    if source == "github_releases":
+        return GitHubReleasesCollector(
+            os.environ.get("SEISHABER_GITHUB_REPOSITORY", "cli/cli"),
+            limit=min(entry_limit, 100),
+        )
+    if source == "huggingface_blog":
+        return HuggingFaceBlogCollector(max_entries=entry_limit)
+
     return CloudflareRSSCollector(
         CLOUDFLARE_FEEDS[source],
         user_agent=os.environ.get("CLOUDFLARE_USER_AGENT", DEFAULT_USER_AGENT),
-        max_entries=30 if limit is None else limit,
+        max_entries=entry_limit,
     )
 
 
-def collect_and_store(collector, repository):
+def collect_and_store(collector, repository, *, cursor=None):
     from seis_haber.storage.repository import RawRecord
 
     run_id = repository.start_run(collector.source_id)
     try:
-        result, invalid = collector.collect_validated()
+        result, invalid = collector.collect_validated(cursor=cursor)
         records = []
         rejected = 0
         for article in result.articles:
@@ -70,6 +83,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--source", choices=SOURCES, default="hackernews")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="Hacker News TOML path.")
     parser.add_argument("--limit", type=int, help="Maximum number of source entries to read (1–500).")
+    parser.add_argument("--cursor", help="Continuation cursor from the previous source pass.")
     parser.add_argument("--store", action="store_true", help="Save valid stories to MySQL using DATABASE_URL.")
     args = parser.parse_args(argv)
 
@@ -77,9 +91,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         collector = build_collector(args.source, config_path=args.config, limit=args.limit)
         if args.store:
             with open_repository(exclusive=True) as (repository, _):
-                result, invalid = collect_and_store(collector, repository)
+                result, invalid = collect_and_store(collector, repository, cursor=args.cursor)
         else:
-            result, invalid = collector.collect_validated()
+            result, invalid = collector.collect_validated(cursor=args.cursor)
     except (ImportError, OSError, KeyError, TypeError, ValueError, RuntimeError) as exc:
         print(f"Collection failed: {exc}", file=sys.stderr)
         return 1
@@ -91,7 +105,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"  {article.canonical_url!r}")
     print(f"Stories: {len(result.articles)}. Invalid source records: {len(invalid)}.", file=sys.stderr)
     if result.next_cursor is not None:
-        print("More source entries are available beyond this pass.", file=sys.stderr)
+        print(f"Next cursor: {result.next_cursor!r}.", file=sys.stderr)
     return 0
 
 
