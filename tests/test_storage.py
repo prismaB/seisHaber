@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import create_engine, event, inspect, text
 
+from seis_haber.inspection import InspectionEngine
 from seis_haber.storage.database import make_engine
 from seis_haber.storage.models import Base
 from seis_haber.storage.repository import RawRecord, RawRecordRepository
@@ -156,6 +157,22 @@ def test_jsonl_export_is_reproducible_from_database(repository, tmp_path: Path) 
     assert rows[0]["collected_at"] == "2026-01-01T13:00:00+00:00"
     assert repository.export_jsonl("example", export) == 2
     assert export.read_text(encoding="utf-8") == content
+
+
+def test_inspection_reads_persisted_rows_and_can_reprocess(repository) -> None:
+    repository.store_many([record(title="A <b>useful</b> story")])
+    engine = InspectionEngine(repository)
+
+    first = engine.run()
+    assert [result.status for result in first] == ["inspected"]
+    assert engine.run() == []
+    assert engine.run(reprocess=True) == first
+
+    with repository.engine.connect() as connection:
+        assert connection.execute(text("SELECT title FROM inspected_articles")).all() == [
+            ("A useful story",)
+        ]
+    assert next(repository.iter_source("example"))["title"] == "A <b>useful</b> story"
 
 
 def test_migration_generates_mysql_ddl() -> None:

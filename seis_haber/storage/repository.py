@@ -212,23 +212,27 @@ class RawRecordRepository:
     def _iter_inspection_records(self, limit: int, *, pending_only: bool) -> Iterator[dict[str, Any]]:
         if type(limit) is not int or limit < 1:
             raise ValueError("limit must be a positive integer")
-        statement = select(RawRecordModel).order_by(RawRecordModel.id).limit(limit)
+        statement = select(
+            RawRecordModel.id,
+            RawRecordModel.source_id,
+            RawRecordModel.source_item_id,
+            RawRecordModel.canonical_url,
+            RawRecordModel.schema_version,
+            RawRecordModel.title,
+            RawRecordModel.published_at,
+            RawRecordModel.collected_at,
+            RawRecordModel.raw_payload,
+        ).order_by(RawRecordModel.id).limit(limit)
         if pending_only:
             statement = statement.where(RawRecordModel.inspection_status == "pending")
         with self.engine.connect() as connection:
-            rows = connection.execute(statement).scalars()
-            for row in rows:
-                yield {
-                    "id": row.id,
-                    "source_id": row.source_id,
-                    "source_item_id": row.source_item_id,
-                    "canonical_url": row.canonical_url,
-                    "schema_version": row.schema_version,
-                    "title": row.title,
-                    "published_at": row.published_at.replace(tzinfo=timezone.utc) if row.published_at else None,
-                    "collected_at": row.collected_at.replace(tzinfo=timezone.utc),
-                    "raw_payload": row.raw_payload,
-                }
+            rows = connection.execute(statement).mappings().all()
+        for row in rows:
+            record = dict(row)
+            for field in ("published_at", "collected_at"):
+                if record[field] is not None:
+                    record[field] = record[field].replace(tzinfo=timezone.utc)
+            yield record
 
     def persist_inspection(self, result: Any) -> None:
         """Persist a row outcome idempotently for the inspection schema version."""
