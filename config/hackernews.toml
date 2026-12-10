@@ -1,0 +1,6 @@
+[hackernews]
+base_url = "https://hacker-news.firebaseio.com/v0"
+feed = "topstories"
+limit = 30
+timeout_seconds = 10.0
+max_retries = 2
