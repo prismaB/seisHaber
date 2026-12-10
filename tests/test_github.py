@@ -35,10 +35,11 @@ def test_blog_deduplicates_and_validates_each_entry():
     <item><guid>one</guid><title>Duplicate</title></item>
     <item><guid>two</guid><title>Optional metadata missing</title></item>
     <item><guid>three</guid></item>
+    <item><title>Malformed URL</title><link>mailto:bad</link></item>
     </channel></rss>"""
     http = _response(payload)
     result, invalid = GitHubBlogCollector(http_client=http).collect_validated()
-    assert len(invalid) == 1
+    assert len(invalid) == 2
     assert [item.source_item_id for item in result.articles] == ["one", "two"]
     first, second = result.articles
     assert first.canonical_url == "https://blog.github.com/news/one/"

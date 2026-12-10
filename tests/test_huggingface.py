@@ -56,6 +56,15 @@ def test_since_filters_known_old_dates_and_keeps_unknown_dates():
     assert not invalid
 
 
+@pytest.mark.parametrize("date", ["Fri, 31 Dec 9999 23:59:59 -0100", "0001-01-01T00:00:00+01:00"])
+def test_overflowing_publication_date_does_not_abort_feed(date):
+    content = RSS.replace(b"Fri, 11 Dec 2026 11:00:00 +0300", date.encode())
+    collector, _ = collector_for(content, max_entries=2)
+    result, invalid = collector.collect_validated()
+    assert [article.title for article in result.articles] == ["Example two"]
+    assert len(invalid) == 1
+
+
 def test_limit_and_repeated_collection_identity():
     collector, _ = collector_for(max_entries=1)
     first, invalid = collector.collect_validated()

@@ -7,11 +7,11 @@ All sources are candidates until verified.
 | Cloudflare Blog | RSS 2.0 | Verified 2026-12-10; public, no authentication; raw payload retention not verified (not stored) |
 | Cloudflare Changelog | RSS 2.0 | Verified 2026-12-10; public, no authentication; raw payload retention not verified (not stored) |
 | Cloudflare Status | RSS 2.0 incidents and maintenance | Verified 2026-12-10; public, no authentication; latest 50 per feed; identifiable User-Agent recommended; raw payload retention not verified (not stored) |
-| GitHub Blog | RSS | Skipped at owner request |
-| GitHub Releases | Official API | Skipped at owner request |
+| GitHub Blog | RSS | Public metadata feed |
+| GitHub Releases | Official REST API | Public releases for a configured repository |
 | Hacker News | Official Firebase API | Verified 2026-12-10 |
 | Python Insider | RSS | Pending verification |
-| Hugging Face | RSS | Pending verification |
+| Hugging Face Blog | RSS | Verified public feed, includes community posts |
 | Ars Technica | RSS | Pending verification |
 | TechCrunch | RSS | Pending verification |
 | Twitter/X | Official API | Deferred |
@@ -21,6 +21,13 @@ verification date, authentication requirements, access
 limits and permitted data retention.
 
 Do not bypass access restrictions.
+
+## GitHub and Hugging Face
+
+- GitHub Blog uses [the public RSS feed](https://blog.github.com/feed/). GitHub Releases uses the [list releases endpoint](https://docs.github.com/en/rest/releases/releases#list-releases) for a public repository. The default is `cli/cli`. Keep the repository and page size fixed when using the continuation cursor.
+- Public REST requests are subject to [GitHub's rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api). The collector reports limiting responses so the caller can wait before trying again.
+- Hugging Face uses [the public Blog RSS feed](https://huggingface.co/blog/feed.xml). A collection pass reads a configured number of recent entries. The feed has no continuation cursor.
+- These sources retain item metadata. Article bodies, release notes and feed descriptions are outside this integration.
 
 ## Hacker News
 

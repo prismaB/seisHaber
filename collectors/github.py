@@ -86,7 +86,9 @@ def _metadata(source_id, item_id, url, title, published, parse_date, collected, 
             if date.tzinfo is None or date.utcoffset() is None:
                 raise ValueError("timestamp has no timezone")
             date = date.astimezone(timezone.utc)
-        except (TypeError, ValueError, OverflowError):
+        except OverflowError:
+            date = False
+        except (TypeError, ValueError):
             date = False
     if isinstance(date, datetime) and since is not None and date < since:
         return None
@@ -146,7 +148,7 @@ class GitHubBlogCollector(Collector):
                 try:
                     link = resolve_url(BLOG_FEED_URL, link)
                 except ValueError:
-                    link = None
+                    pass  # Let the shared validator report the malformed URL.
             _append(articles, seen, _metadata(
                 self.source_id, identifier if 0 < len(identifier) <= 512 else None,
                 link or None, clean_text(item.findtext("title")),

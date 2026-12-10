@@ -65,6 +65,10 @@ class HuggingFaceBlogCollector(Collector):
             }
             try:
                 article = CollectedArticle.from_mapping(record)
+            except OverflowError:
+                record["published_at"] = False
+                articles.append(cast(CollectedArticle, record))
+                continue
             except ValueError:
                 # Report malformed items through the same validation as other sources.
                 articles.append(cast(CollectedArticle, record))

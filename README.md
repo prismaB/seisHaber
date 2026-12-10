@@ -10,6 +10,9 @@ Run from the repository root with Python 3.11 or later:
 ```sh
 python3 -m seis_haber.collect --limit 5
 python3 -m seis_haber.collect --source cloudflare_blog --limit 5
+python3 -m seis_haber.collect --source github_blog --limit 5
+python3 -m seis_haber.collect --source github_releases --limit 5
+python3 -m seis_haber.collect --source huggingface_blog --limit 5
 python3 -m seis_haber.collect --help
 ```
 
@@ -44,6 +47,12 @@ python -m seis_haber.export hackernews exports/hackernews.jsonl
 The export contains raw source records in insertion order. The inspection
 command reports how many records it processed, accepted, marked as duplicates
 or rejected. Manual collection performs one bounded source pass.
+
+GitHub Releases defaults to the public `cli/cli` repository. Set
+`SEISHABER_GITHUB_REPOSITORY=owner/repo` to select a different public
+repository. The Releases API accepts up to 100 entries per request.
+Replace `hackernews` in the export command with the source ID to export
+only that source, for example `huggingface_blog`.
 
 ## Scheduler
 
