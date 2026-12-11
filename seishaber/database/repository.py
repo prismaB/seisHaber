@@ -322,7 +322,7 @@ class RawRecordRepository:
         conditions = []
         if source:
             conditions.append(RawRecordModel.source_id == source)
-        elif source_ids is not None:
+        if source_ids is not None:
             conditions.append(RawRecordModel.source_id.in_(source_ids))
         if search:
             escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -424,9 +424,14 @@ class RawRecordRepository:
         with self.engine.connect() as connection:
             return [self._serialize_article(dict(row)) for row in connection.execute(statement).mappings()]
 
-    def get_article(self, article_id):
+    def get_article(self, article_id, *, editorial_status=None, source_ids=None):
+        statement = select(RawRecordModel.__table__).where(RawRecordModel.id == article_id)
+        if editorial_status is not None:
+            statement = statement.where(RawRecordModel.editorial_status == editorial_status)
+        if source_ids is not None:
+            statement = statement.where(RawRecordModel.source_id.in_(source_ids))
         with self.engine.connect() as connection:
-            row = connection.execute(select(RawRecordModel.__table__).where(RawRecordModel.id == article_id)).mappings().one_or_none()
+            row = connection.execute(statement).mappings().one_or_none()
             if row is None:
                 return None
             return self._serialize_article({key: value for key, value in dict(row).items()

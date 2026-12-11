@@ -324,3 +324,21 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .group-search label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .group-search input { width: min(100%, 250px); }
 .group-card:target { background: var(--accent-bg); }
+
+.app-shell.editor-login {
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: 24px;
+}
+.editor-login main { display: grid; gap: 18px; width: min(100%, 340px); }
+.editor-login h1 { font-size: 20px; font-weight: 650; }
+.editor-login form { display: grid; gap: 8px; }
+.editor-login form p { color: var(--error); }
+.editor-login form button {
+  min-height: 44px;
+  padding-inline: 12px;
+  border-radius: 5px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-weight: 600;
+}

@@ -58,3 +58,12 @@ retained in MySQL, but summarization is outside the current product scope.
 Default collection uses verified Turkish technology RSS feeds. International
 collectors are disabled by default. Cloudflare only supports its Blog feed;
 previous Status and Changelog records remain in MySQL.
+
+## Public article visibility
+
+- The public feed and direct article URLs include only `APPROVED` articles
+  from enabled sources. Publication eligibility is evaluated on each request.
+- Newly collected records remain `NEW`. Source toggles and editorial changes
+  affect publication without deleting historical records.
+- Authenticated editors can read records in every editorial state. Public
+  responses do not include saved state, editorial fields, notes or groups.

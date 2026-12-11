@@ -11,8 +11,19 @@ from seishaber.parsing import clean_text, resolve_url
 
 EXCLUDED_CATEGORIES = {"otomobil", "oto", "oyun", "eğlence", "magazin", "alışveriş", "kampanya", "fırsatlar", "galeri", "chip galeri", "forum", "spor", "sponsorlu", "reklam"}
 EXCLUDED_TITLE = re.compile(r"\b(indirim|kampanya|çekiliş|hediye|fırsat|kupon|en ucuz|hangisi alınır|fiyat karşılaştırma|fiyat listesi|kaç tl|incelemesi?)\b", re.I)
-AUTOMOTIVE_TITLE = re.compile(r"\b(otomobil\w*|araba\w*|araç plakası|motorlu taşıt|sıfır araba|elektrikli araç fiyat|suv|Rivian|Hyundai|Mercedes-Benz|Tofaş|Xpeng)\b", re.I)
-GAMING_TITLE = re.compile(r"\b(oyun ödülleri|game awards|gta 6|gta vi|fragman|epic games.t[e]? bu haftanın)\b", re.I)
+AUTOMOTIVE_TITLE = re.compile(
+    r"\b(?:araç plakası|motorlu taşıt(?:lar)? vergisi|sıfır araba fiyat\w*|elektrikli araç fiyat\w*|"
+    r"otomobil\w*[^.!?]*girişi[^.!?]*yasaklan\w*|elektrikli motosiklet markası[^.!?]*iflas etti)\b",
+    re.I,
+)
+ENTERTAINMENT_TITLE = re.compile(
+    r"^\s*(?:sinemada bu hafta|bu hafta vizyonda)\s*:"
+    r"|\bthe witcher\s*4\b[^.!?]*fragman\w*"
+    r"|\bsinematik evren[^.!?]*tekil film\w*"
+    r"|\bformula\s*1\s*,?[^.!?]*\bv\d+ motor\w*\s+(?:geri dön\w*|geç\w*)",
+    re.I,
+)
+GAMING_TITLE = re.compile(r"\b(oyun ödülleri|game awards|gta 6|gta vi|oyun fragman\w*|epic games.t[e]? bu haftanın)\b", re.I)
 
 
 def _local(tag):
@@ -46,7 +57,7 @@ def exclusion_reason(title, categories):
         return "promotion_or_shopping"
     if AUTOMOTIVE_TITLE.search(title):
         return "unrelated_automotive"
-    if GAMING_TITLE.search(title):
+    if ENTERTAINMENT_TITLE.search(title) or GAMING_TITLE.search(title):
         return "unrelated_entertainment"
     return None
 

@@ -1,13 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight, ArrowUpRight, Search } from 'lucide-react'
-import { api, defaultArticleFilters } from '../api/client'
-import type { Article } from '../api/types'
+import { ApiError, publicApi } from '../api/client'
+import type { PublicArticle } from '../api/types'
 import { brand, localManagement } from '../brand'
 import { Empty, ErrorState, Loading } from '../components/State'
 import { formatDate } from '../utils'
 
-function Byline({ article }: { article: Article }) {
+function Byline({ article }: { article: PublicArticle }) {
   return <div className="news-byline">
     <span>{article.source_name || article.source_id}</span>
     {article.published_at && <time dateTime={article.published_at}>{formatDate(article.published_at)}</time>}
@@ -19,14 +19,16 @@ function NewsFeed() {
   const pageValue = Number(params.get('sayfa'))
   const page = Number.isSafeInteger(pageValue) && pageValue > 0 ? pageValue : 1
   const [search, setSearch] = useState(params.get('q') || '')
-  const sources = useQuery({ queryKey: ['sources'], queryFn: api.sources })
-  const enabledSources = sources.data?.filter(source => source.enabled) || []
-  const source = enabledSources.find(item => item.id === params.get('kaynak'))?.id || ''
+  const sources = useQuery({ queryKey: ['public-sources'], queryFn: publicApi.sources })
+  const enabledSources = sources.data || []
+  const requestedSource = params.get('kaynak') || ''
+  const source = enabledSources.find(item => item.id === requestedSource)?.id || ''
+  const unavailableSource = Boolean(requestedSource && sources.isSuccess && !source)
   const term = (params.get('q') || '').slice(0, 200)
   const query = useQuery({
     queryKey: ['articles', 'public', page, term, source],
-    queryFn: () => api.articles({ ...defaultArticleFilters, page, search: term, source }),
-    enabled: !params.get('kaynak') || !sources.isPending,
+    queryFn: () => publicApi.articles(page, term, source),
+    enabled: !requestedSource || Boolean(source),
   })
   const pages = Math.max(1, Math.ceil((query.data?.total || 0) / (query.data?.page_size || 20)))
   const pageUrl = (target: number) => {
@@ -43,13 +45,17 @@ function NewsFeed() {
         <label className="news-search"><Search size={18} aria-hidden="true" />
           <input type="search" name="q" aria-label="Haberlerde ara" placeholder="Haberlerde ara…" value={search} maxLength={200} onChange={event => setSearch(event.target.value)} />
         </label>
-        <select name="kaynak" aria-label="Haber kaynağı" defaultValue={params.get('kaynak') || ''} key={sources.isSuccess ? source : 'loading'}>
+        <select name="kaynak" aria-label="Haber kaynağı" defaultValue={source} key={sources.isSuccess ? source : 'loading'}>
           <option value="">Tüm kaynaklar</option>
           {enabledSources.map(item => <option key={item.id} value={item.id}>{item.id}</option>)}
         </select>
         <button className="news-button">Ara</button>
       </form>
-      {query.isPending ? <Loading label="Haberler yükleniyor…" /> : query.error ? <ErrorState error={query.error} retry={() => void query.refetch()} /> : query.data?.items.length ? <>
+      {unavailableSource || (requestedSource && query.error instanceof ApiError && query.error.status === 422) ?
+        <div className="state column" role="status">
+          <strong>Bu kaynak haber akışında kullanılamıyor.</strong>
+          <a className="news-back" href={term ? '/?' + new URLSearchParams({ q: term }) : '/'}>Tüm kaynaklara dön</a>
+        </div> : requestedSource && sources.error ? <ErrorState error={sources.error} retry={() => void sources.refetch()} /> : query.isPending ? <Loading label="Haberler yükleniyor…" /> : query.error ? <ErrorState error={query.error} retry={() => void query.refetch()} /> : query.data?.items.length ? <>
         <ul className="news-list">{query.data.items.map(article => <li key={article.id}>
           <article className="news-story">
             <Byline article={article} />
@@ -68,12 +74,16 @@ function NewsFeed() {
 }
 
 function NewsDetail({ id }: { id: number }) {
-  const query = useQuery({ queryKey: ['article', id], queryFn: () => api.article(id) })
+  const query = useQuery({ queryKey: ['public-article', id], queryFn: () => publicApi.article(id) })
   const article = query.data
+  const missing = query.error instanceof ApiError && query.error.status === 404
+  useEffect(() => {
+    document.title = (article?.title || (missing ? 'Haber bulunamadı' : 'Haber detayı')) + ' · ' + brand.product
+  }, [article?.title, missing])
   const url = article?.original_url || article?.canonical_url
   return <section className="news-content news-detail">
     <a className="news-back" href={document.referrer.startsWith(location.origin + '/?') ? document.referrer : '/'}><ArrowLeft size={17} /> Haber akışına dön</a>
-    {query.isLoading ? <Loading /> : query.error ? <ErrorState error={query.error} retry={() => void query.refetch()} /> : article && <article>
+    {query.isLoading ? <Loading /> : missing ? <h1>Haber bulunamadı</h1> : query.error ? <ErrorState error={query.error} retry={() => void query.refetch()} /> : article && <article>
       <Byline article={article} />
       <h1>{article.title}</h1>
       {article.description && <p>{article.description}</p>}
@@ -83,6 +93,9 @@ function NewsDetail({ id }: { id: number }) {
 }
 
 export function PublicNews({ articleId, missing }: { articleId?: number; missing?: boolean }) {
+  useEffect(() => {
+    if (!articleId) document.title = brand.product + (missing ? ' · Sayfa bulunamadı' : ' · Teknoloji Haberleri')
+  }, [articleId, missing])
   return <div className="news-site">
     <header className="news-header">
       <a href="/" className="news-brand" aria-label={brand.product + ' ana sayfa'}>

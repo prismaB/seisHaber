@@ -79,27 +79,41 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 export DATABASE_URL='mysql+pymysql://USER:PASSWORD@HOST:3306/DATABASE'
 python -m alembic upgrade head
-python api/server.py
+export SEISHABER_EDITOR_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+python -m api.server
 ```
 
 Optional `API_PORT` defaults to `8000`. `FRONTEND_ORIGIN` defaults to
 `http://localhost:5173` and is the only allowed browser origin. Keep the API
-bound to localhost while management endpoints are unauthenticated. Run one API
-worker; collection jobs are serialized and same-source overlap is rejected.
+bound to loopback for local editing. Run one API worker; collection jobs are
+serialized and same-source overlap is rejected.
+
+Store the generated editor token in a secret manager for reuse across server
+restarts. The token grants the editor role and is supplied as
+`Authorization: Bearer <token>`. A missing or malformed server token disables
+editor endpoints while public reads remain available. Keep this shared
+credential out of shell history, repository files, logs and all `VITE_*`
+variables. Use HTTPS wherever requests leave loopback. Rotate the server
+token to revoke the previous one.
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/health` | Database health and article count |
-| GET | `/api/articles` | Paginated articles; `page`, `page_size`, `search`, `source`, `published_from`, `published_to`, `saved`, `sort_by`, `sort_order` |
-| GET | `/api/articles/{id}` | One persistent article |
+| GET | `/api/articles` | Public approved articles from enabled sources; `page`, `page_size`, `search`, `source` |
+| GET | `/api/articles/{id}` | Public article detail; hidden articles return 404 |
+| GET | `/api/sources` | Enabled sources for public filtering |
+| GET | `/api/admin/session` | Verify editor access |
+| GET | `/api/admin/articles` | Editor article list with full editorial filters |
+| GET | `/api/admin/articles/{id}` | Editor article detail across all statuses |
+| GET | `/api/admin/sources` | All registered sources and stored enabled states |
 | PATCH | `/api/articles/{id}/saved` | `{"saved": true}` or `false` |
-| GET | `/api/sources` | Registered sources and MySQL-backed enabled states |
 | PATCH | `/api/sources/{id}` | `{"enabled": true}` or `false`; respected by `main.py` |
 | POST | `/api/collect` | `{"source": "webtekno"}` or an empty body for all enabled sources; returns job ID |
 | GET | `/api/runs` | API jobs and historical per-source collection runs |
 | GET | `/api/runs/{id}` | An API job and its per-source results |
 
-The API reuses the existing collection service and MySQL repository. It does
+Saved state, collection, run history, source settings, editorial data, notes
+and groups require editor access. The API reuses the existing collection service and MySQL repository. It does
 not implement a frontend. Historical records and tables are retained.
 
 ## Editorial dashboard
@@ -112,7 +126,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://127.0.0.1:5173`. Editors can filter by editorial status,
+Open `http://127.0.0.1:5173/admin` and enter the server editor token. Editors can filter by editorial status,
 category and tag; update one or many statuses; manage notes; view approved and
 archived articles; and review or manually create article groups. Group
 suggestions are generated on demand from title terms and publication proximity.

@@ -1,6 +1,7 @@
 """Editorial validation and explainable grouping checks."""
 
 from datetime import datetime, timezone, timedelta
+from secrets import token_urlsafe
 from fastapi.testclient import TestClient
 
 from api.server import app
@@ -21,10 +22,12 @@ def test_turkish_normalization_and_grouping_requires_distinct_publishers():
     assert similarity(left, {**right, "published_at": now + timedelta(days=5)}) == 0
 
 
-def test_editorial_request_validation_needs_no_database():
-    client = TestClient(app)
-    assert client.get("/api/articles?editorial_status=INVALID").status_code == 422
-    assert client.get("/api/articles?category=INVALID").status_code == 422
+def test_editorial_request_validation_needs_no_database(monkeypatch):
+    token = token_urlsafe(32)
+    monkeypatch.setenv("SEISHABER_EDITOR_TOKEN", token)
+    client = TestClient(app, headers={"Authorization": f"Bearer {token}"})
+    assert client.get("/api/admin/articles?editorial_status=INVALID").status_code == 422
+    assert client.get("/api/admin/articles?category=INVALID").status_code == 422
     assert client.patch("/api/articles/1/editorial", json={"editorial_status": "INVALID"}).status_code == 422
     assert client.patch("/api/articles/1/editorial", json={"editorial_tags": ["x"] * 21}).status_code == 422
     assert client.post("/api/editorial/bulk-status", json={"article_ids": [1], "status": "INVALID"}).status_code == 422

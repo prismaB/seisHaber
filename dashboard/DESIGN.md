@@ -33,5 +33,5 @@ with violet selection. At tablet widths, the sidebar becomes an icon
 rail and the article panel opens as a dedicated workspace view.
 
 The management frontend is available in Vite development mode over
-loopback. A production deployment needs server-side access controls
-before exposing the shared management API to external traffic.
+loopback. The API requires a server-configured editor credential and the
+public frontend uses the published article endpoints.

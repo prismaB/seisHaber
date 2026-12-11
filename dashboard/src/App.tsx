@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type MouseEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bookmark, Clock3, Moon, Newspaper, Radio, Sun, Layers, CheckCircle2, Archive, CircleDot, CircleX, ArrowUpRight } from 'lucide-react'
-import { api } from './api/client'
+import { Bookmark, Clock3, Moon, Newspaper, Radio, Sun, Layers, CheckCircle2, Archive, CircleDot, CircleX, ArrowUpRight, LogOut } from 'lucide-react'
+import { api, signIn, signOut } from './api/client'
 import { Notice } from './components/State'
 import { ArticlesPage } from './pages/ArticlesPage'
 import { SourcesPage } from './pages/SourcesPage'
@@ -25,19 +25,82 @@ const views = {
 type Page = keyof typeof views
 
 export default function App() {
-  const path = window.location.pathname.replace(/\/$/, '') || '/'
+  const client = useQueryClient()
+  const [location, setLocation] = useState(window.location.href)
+  const [signedIn, setSignedIn] = useState(false)
+  useEffect(() => {
+    const update = () => setLocation(window.location.href)
+    window.addEventListener('popstate', update)
+    return () => window.removeEventListener('popstate', update)
+  }, [])
+  const path = new URL(location).pathname.replace(/\/$/, '') || '/'
   const view = path === '/admin' ? 'articles' : path.replace(/^\/admin\//, '')
   if (localManagement && path.startsWith('/admin') && Object.hasOwn(views, view)) {
-    return <Management page={view as Page} />
+    const navigate = (event: MouseEvent<HTMLDivElement>) => {
+      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+      const anchor = event.target instanceof Element ? event.target.closest('a') : null
+      if (!anchor || anchor.target || anchor.origin !== window.location.origin ||
+          !/^\/admin(?:\/|$)/.test(anchor.pathname)) return
+      event.preventDefault()
+      window.history.pushState(null, '', anchor.href)
+      setLocation(window.location.href)
+      window.scrollTo(0, 0)
+    }
+    return signedIn ? <Management page={view as Page} navigate={navigate} onSignOut={() => {
+      signOut()
+      client.clear()
+      setSignedIn(false)
+    }} /> : <EditorSignIn onSuccess={() => setSignedIn(true)} />
   }
   const article = /^\/haber\/([1-9]\d*)$/.exec(path)
   return <PublicNews articleId={article ? Number(article[1]) : undefined} missing={path !== '/' && !article} />
 }
 
-function Management({ page }: { page: Page }) {
+function EditorSignIn({ onSuccess }: { onSuccess: () => void }) {
+  const [token, setToken] = useState('')
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const submit = async () => {
+    setPending(true)
+    setError('')
+    try {
+      await signIn(token.trim())
+      setToken('')
+      onSuccess()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Giriş yapılamadı.')
+    } finally {
+      setPending(false)
+    }
+  }
+  useEffect(() => {
+    document.title = 'Yönetim girişi · ' + brand.product
+    document.documentElement.dataset.theme = localStorage.getItem('seishaber-theme') === 'dark' ? 'dark' : 'light'
+  }, [])
+  return <div className="app-shell editor-login">
+    <main>
+      <h1>Yönetim girişi</h1>
+      <form onSubmit={event => { event.preventDefault(); void submit() }}>
+        <label htmlFor="editor-key">Editör erişim anahtarı</label>
+        <input id="editor-key" type="password" autoComplete="current-password" required
+          value={token} readOnly={pending} onChange={event => setToken(event.target.value)} />
+        {error && <p role="alert">{error}</p>}
+        <button type="submit" disabled={pending || !token.trim()}>
+          {pending ? 'Doğrulanıyor…' : 'Giriş yap'}
+        </button>
+      </form>
+      <a href="/">Haber akışına dön</a>
+    </main>
+  </div>
+}
+
+function Management({ page, navigate, onSignOut }: {
+  page: Page; navigate: (event: MouseEvent<HTMLDivElement>) => void; onSignOut: () => void
+}) {
   const client = useQueryClient()
   const view = views[page]
   const preset = 'status' in view ? view.status : undefined
+  useEffect(() => { document.title = view.label + ' · Yönetim · ' + brand.product }, [view.label])
   const [dark, setDark] = useState(() => localStorage.getItem('seishaber-theme') === 'dark')
   const [notice, setNotice] = useState<{ message: string; error?: boolean } | null>(null)
   const [activeJob, setActiveJob] = useState<number | null>(() => {
@@ -56,7 +119,7 @@ function Management({ page }: { page: Page }) {
   const save = useMutation({ mutationFn: ({ id, saved }: { id: number; saved: boolean }) => api.save(id, saved), onSuccess: article => { setNotice({ message: article.saved ? 'Haber kaydedildi.' : 'Kayıt kaldırıldı.' }); void client.invalidateQueries({ queryKey: ['articles'] }); void client.invalidateQueries({ queryKey: ['article', article.id] }) }, onError: error => setNotice({ message: error.message, error: true }) })
   const toggle = useMutation({ mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => api.setSource(id, enabled), onSuccess: source => { setNotice({ message: `${source.id} ${source.enabled ? 'etkinleştirildi' : 'kapatıldı'}.` }); void client.invalidateQueries({ queryKey: ['sources'] }); void client.invalidateQueries({ queryKey: ['articles'] }) }, onError: error => setNotice({ message: error.message, error: true }) })
   const collect = useMutation({ mutationFn: (source?: string) => api.collect(source), onSuccess: accepted => { setActiveJob(accepted.job_id); setNotice({ message: `Toplama işi #${accepted.job_id} sıraya alındı.` }); void client.invalidateQueries({ queryKey: ['runs'] }) }, onError: error => setNotice({ message: error.message, error: true }) })
-  return <div className="app-shell">
+  return <div className="app-shell" onClick={navigate}>
     <aside className="sidebar">
       <a className="brand" href="/admin" aria-label={brand.product + ' yönetim'}>
         {brand.logoPath ? <img src={brand.logoPath} alt={brand.product} /> : <strong>{brand.product}</strong>}
@@ -74,6 +137,7 @@ function Management({ page }: { page: Page }) {
         <button aria-label={dark ? 'Açık görünüm' : 'Koyu görünüm'} title={dark ? 'Açık görünüm' : 'Koyu görünüm'} onClick={() => setDark(!dark)}>
           {dark ? <Sun size={16} /> : <Moon size={16} />}<span>{dark ? 'Açık görünüm' : 'Koyu görünüm'}</span>
         </button>
+        <button onClick={onSignOut} aria-label="Çıkış yap" title="Çıkış yap"><LogOut size={16} /><span>Çıkış yap</span></button>
       </div>
     </aside>
     <main className="main">

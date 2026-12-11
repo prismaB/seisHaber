@@ -1,4 +1,4 @@
-"""Local development management API for stored news."""
+"""Public news and authenticated editorial API."""
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -7,11 +7,13 @@ import logging
 import os
 from pathlib import Path
 import re
+from secrets import compare_digest
 import sys
 from threading import Lock
 
-from fastapi import Body, FastAPI, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, StrictBool
 
 # Direct `python api/server.py` execution uses api/ as sys.path[0].
@@ -40,14 +42,36 @@ app.add_middleware(
     allow_origins=[os.environ.get("FRONTEND_ORIGIN", "http://localhost:5173")],
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+_bearer = HTTPBearer(auto_error=False)
+PUBLIC_STATUS = "APPROVED"
+
+
+def require_editor(response: Response, credential: HTTPAuthorizationCredentials | None = Depends(_bearer)):
+    token = os.environ.get("SEISHABER_EDITOR_TOKEN", "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43,}", token):
+        raise HTTPException(status_code=503, detail="Editor access is not configured")
+    if credential is None or not compare_digest(credential.credentials.encode(), token.encode()):
+        raise HTTPException(status_code=401, detail="Invalid editor credentials",
+                            headers={"WWW-Authenticate": "Bearer"})
+    response.headers["Cache-Control"] = "no-store"
+
+
+editor = APIRouter(dependencies=[Depends(require_editor)])
+
+
+@editor.get("/api/admin/session", status_code=204)
+def editor_session():
+    return None
+
+
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="seishaber-collect")
 _active_lock = Lock()
 _active_sources: set[str] = set()
 
 
-class Article(BaseModel):
+class PublicArticle(BaseModel):
     id: int
     source_id: str
     source_name: str | None = None
@@ -61,10 +85,20 @@ class Article(BaseModel):
     category: str | None = None
     tags: list[str] | None = None
     language: str | None = None
+
+
+class Article(PublicArticle):
     saved: bool = False
     editorial_status: str = "NEW"
     editorial_category: str | None = None
     editorial_tags: list[str] | None = None
+
+
+class PublicArticlePage(BaseModel):
+    items: list[PublicArticle]
+    total: int
+    page: int
+    page_size: int
 
 
 class ArticlePage(BaseModel):
@@ -160,7 +194,54 @@ def health():
         _database_error(exc)
 
 
-@app.get("/api/articles", response_model=ArticlePage)
+def _enabled_sources(repository):
+    settings = repository.source_settings()
+    return [source for source in COLLECTORS if settings.get(source, False)]
+
+
+@app.get("/api/articles", response_model=PublicArticlePage)
+def public_articles(response: Response, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+                    search: str | None = Query(None, min_length=1, max_length=200), source: str | None = None):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        with open_repository() as repository:
+            enabled = _enabled_sources(repository)
+            if source is not None and source not in enabled:
+                raise HTTPException(status_code=422, detail="Source is not available for public news")
+            return repository.query_articles(page=page, page_size=page_size, search=search, source=source,
+                                             source_ids=enabled, editorial_status=PUBLIC_STATUS)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        _database_error(exc)
+
+
+@app.get("/api/articles/{article_id}", response_model=PublicArticle)
+def public_article(article_id: int, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    if article_id < 1:
+        raise HTTPException(status_code=422, detail="Invalid article ID")
+    try:
+        with open_repository() as repository:
+            record = repository.get_article(article_id, editorial_status=PUBLIC_STATUS,
+                                            source_ids=_enabled_sources(repository))
+    except Exception as exc:
+        _database_error(exc)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Article not found", headers={"Cache-Control": "no-store"})
+    return record
+
+
+@app.get("/api/sources", response_model=list[Source])
+def public_sources():
+    try:
+        with open_repository() as repository:
+            return [{"id": source, "enabled": True} for source in _enabled_sources(repository)]
+    except Exception as exc:
+        _database_error(exc)
+
+
+@editor.get("/api/admin/articles", response_model=ArticlePage)
 def articles(
     page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
     search: str | None = Query(None, min_length=1, max_length=200),
@@ -183,10 +264,8 @@ def articles(
     end = datetime.combine(published_to, time.max) if published_to else None
     try:
         with open_repository() as repository:
-            settings = repository.source_settings() if source is None and saved is not True else None
-            enabled = [s for s in COLLECTORS if settings.get(s, False)] if settings is not None else None
             return repository.query_articles(
-                page=page, page_size=page_size, search=search, source=source, source_ids=enabled,
+                page=page, page_size=page_size, search=search, source=source,
                 published_from=start, published_to=end, saved=saved,
                 editorial_status=editorial_status, category=category, tag=tag,
                 sort_by=sort_by, sort_order=sort_order)
@@ -194,7 +273,7 @@ def articles(
         _database_error(exc)
 
 
-@app.get("/api/articles/{article_id}", response_model=Article)
+@editor.get("/api/admin/articles/{article_id}", response_model=Article)
 def article(article_id: int):
     if article_id < 1:
         raise HTTPException(status_code=422, detail="Invalid article ID")
@@ -208,7 +287,7 @@ def article(article_id: int):
     return record
 
 
-@app.get("/api/sources", response_model=list[Source])
+@editor.get("/api/admin/sources", response_model=list[Source])
 def sources():
     try:
         with open_repository() as repository:
@@ -218,7 +297,7 @@ def sources():
         _database_error(exc)
 
 
-@app.patch("/api/sources/{source_id}", response_model=Source)
+@editor.patch("/api/sources/{source_id}", response_model=Source)
 def patch_source(source_id: str, patch: SourcePatch):
     if source_id not in COLLECTORS:
         raise HTTPException(status_code=404, detail="Source not found")
@@ -232,7 +311,7 @@ def patch_source(source_id: str, patch: SourcePatch):
     return {"id": source_id, "enabled": patch.enabled}
 
 
-@app.post("/api/collect", response_model=CollectionAccepted, status_code=status.HTTP_202_ACCEPTED)
+@editor.post("/api/collect", response_model=CollectionAccepted, status_code=status.HTTP_202_ACCEPTED)
 def start_collection(request: CollectionRequest = Body(default=CollectionRequest())):
     if request.source is not None and request.source not in COLLECTORS:
         raise HTTPException(status_code=404, detail="Source not found")
@@ -259,7 +338,7 @@ def start_collection(request: CollectionRequest = Body(default=CollectionRequest
     return {"job_id": job_id, "status": "queued", "sources": selected}
 
 
-@app.get("/api/runs", response_model=RunsResponse)
+@editor.get("/api/runs", response_model=RunsResponse)
 def runs(limit: int = Query(50, ge=1, le=100)):
     try:
         with open_repository() as repository:
@@ -268,7 +347,7 @@ def runs(limit: int = Query(50, ge=1, le=100)):
         _database_error(exc)
 
 
-@app.get("/api/runs/{job_id}", response_model=Job)
+@editor.get("/api/runs/{job_id}", response_model=Job)
 def run(job_id: int):
     if job_id < 1:
         raise HTTPException(status_code=422, detail="Invalid job ID")
@@ -282,7 +361,7 @@ def run(job_id: int):
     return record
 
 
-@app.patch("/api/articles/{article_id}/saved", response_model=Article)
+@editor.patch("/api/articles/{article_id}/saved", response_model=Article)
 def patch_saved(article_id: int, patch: SavedPatch):
     if article_id < 1:
         raise HTTPException(status_code=422, detail="Invalid article ID")
@@ -359,7 +438,7 @@ def _valid_status(value):
         raise HTTPException(status_code=422, detail="Invalid editorial status")
 
 
-@app.patch("/api/articles/{article_id}/editorial", response_model=Article)
+@editor.patch("/api/articles/{article_id}/editorial", response_model=Article)
 def patch_editorial(article_id: int, patch: EditorialPatch):
     fields = patch.model_fields_set
     if not fields:
@@ -384,7 +463,7 @@ def patch_editorial(article_id: int, patch: EditorialPatch):
     return record
 
 
-@app.post("/api/editorial/bulk-status")
+@editor.post("/api/editorial/bulk-status")
 def bulk_status(request: BulkStatus):
     _valid_status(request.status)
     if any(article_id < 1 for article_id in request.article_ids):
@@ -399,7 +478,7 @@ def bulk_status(request: BulkStatus):
     return {"updated": updated, "status": request.status}
 
 
-@app.get("/api/articles/{article_id}/notes", response_model=list[NoteResponse])
+@editor.get("/api/articles/{article_id}/notes", response_model=list[NoteResponse])
 def notes(article_id: int):
     try:
         with open_repository() as repository:
@@ -412,7 +491,7 @@ def notes(article_id: int):
         _database_error(exc)
 
 
-@app.post("/api/articles/{article_id}/notes", response_model=NoteResponse, status_code=201)
+@editor.post("/api/articles/{article_id}/notes", response_model=NoteResponse, status_code=201)
 def create_note(article_id: int, request: NoteBody):
     try:
         with open_repository() as repository:
@@ -424,7 +503,7 @@ def create_note(article_id: int, request: NoteBody):
     return note
 
 
-@app.patch("/api/notes/{note_id}", response_model=NoteResponse)
+@editor.patch("/api/notes/{note_id}", response_model=NoteResponse)
 def patch_note(note_id: int, request: NoteBody):
     try:
         with open_repository() as repository:
@@ -436,7 +515,7 @@ def patch_note(note_id: int, request: NoteBody):
     return note
 
 
-@app.delete("/api/notes/{note_id}", status_code=204)
+@editor.delete("/api/notes/{note_id}", status_code=204)
 def remove_note(note_id: int):
     try:
         with open_repository() as repository:
@@ -447,12 +526,12 @@ def remove_note(note_id: int):
         raise HTTPException(status_code=404, detail="Note not found")
 
 
-@app.get("/api/editorial/categories", response_model=list[str])
+@editor.get("/api/editorial/categories", response_model=list[str])
 def categories():
     return sorted(CATEGORIES)
 
 
-@app.post("/api/groups/suggestions/refresh")
+@editor.post("/api/groups/suggestions/refresh")
 def refresh_suggestions():
     try:
         with open_repository() as repository:
@@ -461,7 +540,7 @@ def refresh_suggestions():
         _database_error(exc)
 
 
-@app.get("/api/groups", response_model=list[GroupResponse])
+@editor.get("/api/groups", response_model=list[GroupResponse])
 def groups(status: str | None = None, limit: int = Query(100, ge=1, le=200)):
     if status and status not in {"SUGGESTED", "CONFIRMED", "REJECTED"}:
         raise HTTPException(status_code=422, detail="Invalid group status")
@@ -472,7 +551,7 @@ def groups(status: str | None = None, limit: int = Query(100, ge=1, le=200)):
         _database_error(exc)
 
 
-@app.get("/api/groups/{group_id}", response_model=GroupResponse)
+@editor.get("/api/groups/{group_id}", response_model=GroupResponse)
 def group(group_id: int):
     try:
         with open_repository() as repository:
@@ -484,7 +563,7 @@ def group(group_id: int):
     return result
 
 
-@app.post("/api/groups", response_model=GroupResponse, status_code=201)
+@editor.post("/api/groups", response_model=GroupResponse, status_code=201)
 def create_group(request: ManualGroup):
     if len(set(request.article_ids)) != len(request.article_ids) or request.primary_article_id not in request.article_ids:
         raise HTTPException(status_code=422, detail="Invalid group articles or primary")
@@ -497,7 +576,7 @@ def create_group(request: ManualGroup):
         _database_error(exc)
 
 
-@app.post("/api/groups/{group_id}/confirm", response_model=GroupResponse)
+@editor.post("/api/groups/{group_id}/confirm", response_model=GroupResponse)
 def confirm_group(group_id: int, request: GroupDecision):
     try:
         with open_repository() as repository:
@@ -511,7 +590,7 @@ def confirm_group(group_id: int, request: GroupDecision):
     return result
 
 
-@app.post("/api/groups/{group_id}/reject", response_model=GroupResponse)
+@editor.post("/api/groups/{group_id}/reject", response_model=GroupResponse)
 def reject_group(group_id: int):
     try:
         with open_repository() as repository:
@@ -523,7 +602,7 @@ def reject_group(group_id: int):
     return result
 
 
-@app.post("/api/groups/{group_id}/articles", response_model=GroupResponse)
+@editor.post("/api/groups/{group_id}/articles", response_model=GroupResponse)
 def add_group_article(group_id: int, request: MemberBody):
     try:
         with open_repository() as repository:
@@ -534,7 +613,7 @@ def add_group_article(group_id: int, request: MemberBody):
         _database_error(exc)
 
 
-@app.delete("/api/groups/{group_id}/articles/{article_id}", response_model=GroupResponse)
+@editor.delete("/api/groups/{group_id}/articles/{article_id}", response_model=GroupResponse)
 def remove_group_article(group_id: int, article_id: int):
     try:
         with open_repository() as repository:
@@ -546,7 +625,7 @@ def remove_group_article(group_id: int, article_id: int):
     return result
 
 
-@app.patch("/api/groups/{group_id}/primary", response_model=GroupResponse)
+@editor.patch("/api/groups/{group_id}/primary", response_model=GroupResponse)
 def set_group_primary(group_id: int, request: MemberBody):
     try:
         with open_repository() as repository:
@@ -556,6 +635,9 @@ def set_group_primary(group_id: int, request: MemberBody):
     if result is None:
         raise HTTPException(status_code=404, detail="Confirmed group member not found")
     return result
+
+app.include_router(editor)
+
 
 if __name__ == "__main__":
     import uvicorn
