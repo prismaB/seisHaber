@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from collectors.huggingface import FEED_URL, HuggingFaceBlogCollector
+from seishaber.sources.huggingface import FEED_URL, HuggingFaceBlogCollector
 from seishaber.http import HttpClient, HttpClientError, HttpResponse
 
 

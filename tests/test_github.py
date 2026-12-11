@@ -7,7 +7,7 @@ from urllib.error import HTTPError
 
 import pytest
 
-from collectors.github import (
+from seishaber.sources.github import (
     API_ROOT,
     BLOG_FEED_URL,
     GitHubBlogCollector,

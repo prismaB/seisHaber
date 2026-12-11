@@ -4,8 +4,8 @@ import argparse
 from collections import Counter
 import sys
 
-from seis_haber.inspection import InspectionEngine
-from seis_haber.operations import open_repository
+from seishaber.inspection import InspectionEngine
+from seishaber.operations import open_repository
 
 
 def inspect_records(repository, *, limit=100, reprocess=False):

@@ -11,10 +11,10 @@ import pytest
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.exc import IntegrityError
 
-from seis_haber.inspection import InspectionEngine
-from seis_haber.storage.database import make_engine
-from seis_haber.storage.models import Base, RawRecordModel
-from seis_haber.storage.repository import RawRecord, RawRecordRepository
+from seishaber.inspection import InspectionEngine
+from seishaber.database.database import make_engine
+from seishaber.database.models import Base, RawRecordModel
+from seishaber.database.repository import RawRecord, RawRecordRepository
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]

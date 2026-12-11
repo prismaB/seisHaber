@@ -13,8 +13,8 @@ from urllib.parse import urlsplit
 from sqlalchemy import Engine, delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from seis_haber.inspection.engine import InspectionTransientError
-from .models import InspectedArticleModel, RawRecordModel, SourceRunModel
+from seishaber.inspection.engine import InspectionTransientError
+from .models import InspectedArticleModel, RawRecordModel, SourceRunModel, SummaryModel, SummaryFailureModel
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,7 +192,8 @@ class RawRecordRepository:
                 RawRecordModel.collected_at,
                 RawRecordModel.raw_payload,
             )
-            .where(RawRecordModel.source_id == source_id)
+            .where(RawRecordModel.source_id.like("cloudflare_%") if source_id == "cloudflare"
+                   else RawRecordModel.source_id == source_id)
             .order_by(RawRecordModel.id)
         )
         with self.engine.connect() as connection:
@@ -295,6 +296,67 @@ class RawRecordRepository:
         ).limit(1)
         with self.engine.connect() as connection:
             return connection.execute(statement).first() is not None
+
+    def list_articles(self, *, source_id=None, limit=20):
+        statement = select(RawRecordModel.id, RawRecordModel.source_id, RawRecordModel.title,
+                           RawRecordModel.canonical_url, RawRecordModel.published_at,
+                           RawRecordModel.collected_at).order_by(RawRecordModel.id.desc()).limit(limit)
+        if source_id:
+            statement = statement.where(RawRecordModel.source_id.like("cloudflare_%") if source_id == "cloudflare"
+                                        else RawRecordModel.source_id == source_id)
+        with self.engine.connect() as connection:
+            return [self._serialize_article(dict(row)) for row in connection.execute(statement).mappings()]
+
+    def get_article(self, article_id):
+        with self.engine.connect() as connection:
+            row = connection.execute(select(RawRecordModel.__table__).where(RawRecordModel.id == article_id)).mappings().one_or_none()
+            if row is None:
+                return None
+            return self._serialize_article({key: value for key, value in dict(row).items()
+                                            if key not in {"source_item_identity", "canonical_identity"}})
+
+    @staticmethod
+    def _serialize_article(record):
+        for key, value in list(record.items()):
+            if isinstance(value, datetime):
+                record[key] = value.replace(tzinfo=timezone.utc).isoformat()
+        return record
+
+    def get_summary(self, article_id):
+        with self.engine.connect() as connection:
+            row = connection.execute(select(SummaryModel.__table__).where(SummaryModel.article_id == article_id)).mappings().one_or_none()
+            if row is None:
+                return None
+            return {**row.payload, "provider_name": row.provider_name,
+                    "provider_version": row.provider_version,
+                    "processing_status": row.processing_status,
+                    "generated_at": row.generated_at.replace(tzinfo=timezone.utc).isoformat()}
+
+    def save_summary(self, article_id, payload, provider_name, provider_version):
+        with self.engine.begin() as connection:
+            existing = connection.execute(select(SummaryModel.id).where(SummaryModel.article_id == article_id)).scalar_one_or_none()
+            values = dict(payload=payload, provider_name=provider_name, provider_version=provider_version,
+                          processing_status="succeeded", generated_at=func.current_timestamp())
+            if existing is None:
+                connection.execute(insert(SummaryModel).values(article_id=article_id, **values))
+            else:
+                connection.execute(update(SummaryModel).where(SummaryModel.id == existing).values(**values))
+
+    def record_summary_failure(self, article_id, error):
+        with self.engine.begin() as connection:
+            connection.execute(insert(SummaryFailureModel).values(article_id=article_id, error=error[:2000]))
+
+    def pending_summary_ids(self, limit):
+        statement = (select(RawRecordModel.id).outerjoin(SummaryModel, SummaryModel.article_id == RawRecordModel.id)
+                     .where(SummaryModel.id.is_(None)).order_by(RawRecordModel.id).limit(limit))
+        with self.engine.connect() as connection:
+            return list(connection.scalars(statement))
+
+    def status(self):
+        with self.engine.connect() as connection:
+            return {"database": connection.exec_driver_sql("SELECT DATABASE()").scalar_one(),
+                    "articles": connection.execute(select(func.count()).select_from(RawRecordModel)).scalar_one(),
+                    "summaries": connection.execute(select(func.count()).select_from(SummaryModel)).scalar_one()}
 
     def export_jsonl(self, source_id: str, destination: str | Path) -> int:
         """Export a source's stored schema-v1 records as stable UTF-8 JSONL."""

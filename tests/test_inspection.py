@@ -2,8 +2,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from seis_haber.inspection import InspectionEngine, normalize_record
-from seis_haber.inspection.engine import InspectionTransientError
+from seishaber.inspection import InspectionEngine, normalize_record
+from seishaber.inspection.engine import InspectionTransientError
 
 
 def raw(**updates):

@@ -141,3 +141,10 @@ Use Python by default, MySQL, and Docker Compose for a portable Linux
 deployment. Dependency versions and scheduling mechanism are implementation
 decisions to be set when the corresponding work begins; this document does
 not prescribe speculative version pins or a scheduler dependency.
+
+## Current entry point and summarization
+
+Run `python main.py` from the project root. The root entry point only parses
+arguments and calls services. Existing collector modules and MySQL raw-record
+storage remain in place. A separate summaries table stores local extractive
+results linked to raw record IDs. Collection does not trigger summarization.

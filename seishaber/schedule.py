@@ -6,10 +6,10 @@ from pathlib import Path
 import sys
 from urllib.error import HTTPError, URLError
 
-from seis_haber.collect import SOURCES, build_collector, collect_and_store
-from seis_haber.inspect import inspect_records
-from seis_haber.operations import open_repository
-from seis_haber.scheduler import Job, Scheduler, load_config
+from seishaber.collect import SOURCES, build_collector, collect_and_store
+from seishaber.inspect import inspect_records
+from seishaber.operations import open_repository
+from seishaber.scheduler import Job, Scheduler, load_config
 from seishaber.http import HttpClient, HttpClientError
 
 

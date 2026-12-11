@@ -104,3 +104,25 @@ class InspectedArticleModel(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.current_timestamp()
     )
+
+class SummaryModel(Base):
+    """Latest summary for a retained raw article."""
+
+    __tablename__ = "summaries"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    article_id: Mapped[int] = mapped_column(Integer, ForeignKey("raw_records.id", ondelete="RESTRICT"), unique=True, nullable=False)
+    payload: Mapped[dict] = mapped_column(JSON, nullable=False)
+    provider_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    provider_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    processing_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    generated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.current_timestamp())
+
+
+class SummaryFailureModel(Base):
+    """Failed processing attempts, separate from original articles."""
+
+    __tablename__ = "summary_failures"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    article_id: Mapped[int] = mapped_column(Integer, ForeignKey("raw_records.id", ondelete="RESTRICT"), nullable=False)
+    error: Mapped[str] = mapped_column(Text, nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.current_timestamp())

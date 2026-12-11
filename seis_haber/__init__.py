@@ -1,1 +1,0 @@
-"""seisHaber application package."""

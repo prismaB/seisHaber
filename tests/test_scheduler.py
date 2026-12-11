@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from seis_haber.scheduler import Job, Scheduler, load_config
+from seishaber.scheduler import Job, Scheduler, load_config
 
 
 def test_config_loads_source_specific_intervals():

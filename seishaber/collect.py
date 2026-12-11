@@ -8,12 +8,12 @@ from pathlib import Path
 import sys
 import tomllib
 
-from collectors.cloudflare import CloudflareRSSCollector
-from collectors.cloudflare_config import DEFAULT_CLOUDFLARE_FEEDS, DEFAULT_USER_AGENT
-from collectors.github import GitHubBlogCollector, GitHubReleasesCollector
-from collectors.hackernews import HackerNewsCollector, HackerNewsConfig
-from collectors.huggingface import HuggingFaceBlogCollector
-from seis_haber.operations import open_repository
+from seishaber.sources.cloudflare import CloudflareRSSCollector
+from seishaber.sources.cloudflare_config import DEFAULT_CLOUDFLARE_FEEDS, DEFAULT_USER_AGENT
+from seishaber.sources.github import GitHubBlogCollector, GitHubReleasesCollector
+from seishaber.sources.hackernews import HackerNewsCollector, HackerNewsConfig
+from seishaber.sources.huggingface import HuggingFaceBlogCollector
+from seishaber.operations import open_repository
 from seishaber.parsing import clean_text
 
 
@@ -49,7 +49,7 @@ def build_collector(source, *, config_path=DEFAULT_CONFIG, limit=None):
 
 
 def collect_and_store(collector, repository, *, cursor=None):
-    from seis_haber.storage.repository import RawRecord
+    from seishaber.database.repository import RawRecord
 
     run_id = repository.start_run(collector.source_id)
     try:

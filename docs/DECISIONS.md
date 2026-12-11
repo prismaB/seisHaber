@@ -12,7 +12,7 @@
 - Source-specific JSONL exports are generated from MySQL.
 - Linux and Docker compatibility are required.
 - Python is the default; another language needs concrete justification.
-- No web dashboard or AI integration in the current phase.
+- No web dashboard in the current phase. Local extractive summarization is supported; external AI integration is deferred.
 
 ## Accepted architecture decisions
 
@@ -46,3 +46,10 @@
 - Per-source endpoint verification, authentication, access limits and
   retention permissions (tracked in `docs/SOURCES.md`).
 - Operational retention duration and backup policy.
+
+## Superseding decision: direct execution
+
+The current application entry point is root-level `main.py` with standard-library
+`argparse`. Collection and local extractive summarization are separate services.
+The previous CLI/package execution and AI deferral decisions are superseded for
+this refactoring. External Gemini integration remains deferred.

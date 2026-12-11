@@ -8,8 +8,8 @@ def open_repository(*, exclusive: bool = False):
     from sqlalchemy import text
     from sqlalchemy.exc import SQLAlchemyError
 
-    from seis_haber.storage.database import make_engine
-    from seis_haber.storage.repository import RawRecordRepository
+    from seishaber.database.database import make_engine
+    from seishaber.database.repository import RawRecordRepository
 
     engine = None
     try:

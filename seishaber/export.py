@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 from tempfile import NamedTemporaryFile
 
-from seis_haber.operations import open_repository
+from seishaber.operations import open_repository
 
 
 def main(argv=None):

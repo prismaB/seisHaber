@@ -24,3 +24,5 @@ credentials/
 tokens/
 *.pem
 .aws/
+
+.worktrees/

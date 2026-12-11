@@ -3,7 +3,7 @@ import os
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-from seis_haber.storage.models import Base
+from seishaber.database.models import Base
 
 config = context.config
 if os.environ.get("DATABASE_URL"):

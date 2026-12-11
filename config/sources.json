@@ -1,0 +1,9 @@
+{
+  "enabled": [
+    "hackernews",
+    "cloudflare_blog",
+    "cloudflare_changelog",
+    "cloudflare_status_incidents",
+    "cloudflare_status_maintenance"
+  ]
+}

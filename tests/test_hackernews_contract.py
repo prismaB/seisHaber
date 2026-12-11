@@ -7,7 +7,7 @@ import pytest
 
 from seishaber.contracts import CollectedArticle, Collector
 from seishaber.http import HttpClient
-from collectors.hackernews import HackerNewsAPIError, HackerNewsCollector, HackerNewsConfig
+from seishaber.sources.hackernews import HackerNewsAPIError, HackerNewsCollector, HackerNewsConfig
 
 
 FIXTURES = Path(__file__).parent / "fixtures" / "hackernews"

@@ -3,12 +3,12 @@ from pathlib import Path
 
 import pytest
 
-from collectors.cloudflare import (
+from seishaber.sources.cloudflare import (
     CloudflareFeedError,
     CloudflareRSSCollector,
     default_cloudflare_collectors,
 )
-from collectors.cloudflare_config import CloudflareFeedConfig, DEFAULT_CLOUDFLARE_FEEDS
+from seishaber.sources.cloudflare_config import CloudflareFeedConfig, DEFAULT_CLOUDFLARE_FEEDS
 from seishaber.http import HttpClientError, HttpResponse
 
 

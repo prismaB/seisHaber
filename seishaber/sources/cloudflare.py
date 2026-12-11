@@ -1,4 +1,4 @@
-"""Cloudflare Blog, Changelog and Status RSS collectors."""
+"""Cloudflare Blog, Changelog and Status RSS seishaber.sources."""
 
 from __future__ import annotations
 
