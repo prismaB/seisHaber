@@ -1,26 +1,22 @@
 [scheduler]
 poll_interval_seconds = 1.0
 
-[jobs.collect_hackernews]
-interval_seconds = 300
-max_retries = 2
-
 [jobs.inspect_pending]
 interval_seconds = 60
 max_retries = 2
 
-[jobs.collect_cloudflare_blog]
+[jobs.collect_donanimhaber]
 interval_seconds = 900
 max_retries = 1
 
-[jobs.collect_cloudflare_changelog]
+[jobs.collect_webtekno]
 interval_seconds = 900
 max_retries = 1
 
-[jobs.collect_cloudflare_status_incidents]
-interval_seconds = 600
+[jobs.collect_shiftdelete]
+interval_seconds = 900
 max_retries = 1
 
-[jobs.collect_cloudflare_status_maintenance]
-interval_seconds = 600
+[jobs.collect_webrazzi]
+interval_seconds = 900
 max_retries = 1

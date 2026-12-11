@@ -12,7 +12,7 @@
 - Source-specific JSONL exports are generated from MySQL.
 - Linux and Docker compatibility are required.
 - Python is the default; another language needs concrete justification.
-- No web dashboard in the current phase. Local extractive summarization is supported; external AI integration is deferred.
+- The web dashboard is a future phase. AI and social publishing are out of scope.
 
 ## Accepted architecture decisions
 
@@ -50,6 +50,11 @@
 ## Superseding decision: direct execution
 
 The current application entry point is root-level `main.py` with standard-library
-`argparse`. Collection and local extractive summarization are separate services.
-The previous CLI/package execution and AI deferral decisions are superseded for
-this refactoring. External Gemini integration remains deferred.
+`argparse`. Collection is a callable service. Historical summary tables are
+retained in MySQL, but summarization is outside the current product scope.
+
+## Turkish-first source policy
+
+Default collection uses verified Turkish technology RSS feeds. International
+collectors are disabled by default. Cloudflare only supports its Blog feed;
+previous Status and Changelog records remain in MySQL.

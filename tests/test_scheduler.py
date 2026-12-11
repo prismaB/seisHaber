@@ -9,7 +9,9 @@ from seishaber.scheduler import Job, Scheduler, load_config
 
 def test_config_loads_source_specific_intervals():
     config = load_config(Path(__file__).parents[1] / "config" / "scheduler.toml")
-    assert config.jobs["collect_hackernews"] == (300.0, 2)
+    assert config.jobs["collect_donanimhaber"] == (900.0, 1)
+    assert "collect_hackernews" not in config.jobs
+    assert not any("cloudflare" in job for job in config.jobs)
     assert config.jobs["inspect_pending"] == (60.0, 2)
 
 

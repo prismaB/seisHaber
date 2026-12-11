@@ -142,9 +142,23 @@ deployment. Dependency versions and scheduling mechanism are implementation
 decisions to be set when the corresponding work begins; this document does
 not prescribe speculative version pins or a scheduler dependency.
 
-## Current entry point and summarization
+## Current entry point
 
-Run `python main.py` from the project root. The root entry point only parses
-arguments and calls services. Existing collector modules and MySQL raw-record
-storage remain in place. A separate summaries table stores local extractive
-results linked to raw record IDs. Collection does not trigger summarization.
+Run `python main.py` from the project root. The root entry point parses
+arguments and calls the collection service or MySQL repository. The FastAPI backend calls services without parsing terminal output. The React
+dashboard uses the API and never connects directly to MySQL. Historical summary tables remain untouched in MySQL but
+are outside the current application scope.
+
+## Turkish-first source policy
+
+`config/sources.json` enables verified Turkish technology RSS sources for direct
+collection. International collectors remain available only when selected.
+Cloudflare collection is limited to the official Blog; Status and Changelog
+feeds are not registered. Historical MySQL records are retained.
+
+## Editorial management
+
+Editorial state, manual category/tags, notes and article groups are stored in
+MySQL without changing source records. Similarity produces reviewable candidate
+groups only; confirmation, rejection and primary selection are explicit editor
+actions. Collection leaves editorial fields unchanged on repeat fetches.

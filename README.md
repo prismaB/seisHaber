@@ -1,165 +1,122 @@
 # seisHaber
 
-seisHaber collects technology news metadata from independent sources. MySQL
-stores original records, inspection results, and local extractive summaries.
-Run `python main.py` to collect enabled sources; use the flags below to inspect
-records, summarize articles, and export JSONL.
+seisHaber collects Turkish technology news and stores source-attributed records
+in MySQL. The root `main.py` is the direct command-line entry point. The
+collection service can also be called from a future FastAPI backend; the React dashboard consumes the local FastAPI backend.
 
-## Features and stack
+## Sources
 
-Python 3.11+, SQLAlchemy, PyMySQL, Alembic and MySQL. Collectors use the Python
-standard library for HTTP, RSS and JSON. Supported sources:
+Enabled by default: DonanımHaber, Webtekno, ShiftDelete.Net and Webrazzi.
+Technopat is registered but disabled because its candidate RSS feed returned
+HTTP 403. CHIP Online, LOG, Teknoblog and the existing international collectors
+remain available for explicit runs only. Cloudflare supports its Blog feed
+only. See [source verification](docs/SOURCES.md).
 
-- Hacker News: `hackernews`
-- Cloudflare: `cloudflare_blog`, `cloudflare_changelog`,
-  `cloudflare_status_incidents`, `cloudflare_status_maintenance`
-- GitHub: `github_blog`, `github_releases`
-- Hugging Face Blog: `huggingface_blog`
+Feeds provide original titles, URLs, publication dates and sometimes author or
+category metadata. Descriptions and complete article text are not retained
+until reuse permission is established. Filtering excludes clear promotions,
+shopping, unrelated car and entertainment items. Existing MySQL records are
+preserved, including records from previously enabled sources.
 
-```mermaid
-flowchart LR
-    A[RSS and APIs] --> B[Source collectors]
-    B --> C[Collection service]
-    C --> D[(MySQL raw records)]
-    D --> E[Inspection command]
-    E --> F[(MySQL inspection results)]
-    D --> G[Source JSONL export]
-```
-
-| Path | Contents |
-|---|---|
-| `main.py` | Direct CLI entry point |
-| `seishaber/sources/` | Independent source modules |
-| `seishaber/database/` | MySQL connection, models, repository |
-| `seishaber/services/`, `seishaber/ai/` | Collection and local summarization |
-| `seishaber/inspection/`, `seishaber/scheduler/` | Existing inspection and scheduling |
-| `config/`, `migrations/`, `tests/`, `docs/` | Configuration, schema, tests and notes |
-
-Run all commands from the single project directory:
+## Run from the project directory
 
 ```bash
 cd /home/prisma/Desktop/seisHaber
-source .venv/bin/activate
-export DATABASE_URL='mysql+pymysql://USER:PASSWORD@HOST:3306/DATABASE'
-python main.py --help
-python main.py --status
-python main.py                  # collect enabled sources
-```
-
-## Linux setup
-
-Install Python with venv support and a reachable MySQL server. Create a
-dedicated database and a user with privileges to migrate and write that database.
-From the repository root in Bash:
-
-```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-read -rsp 'DATABASE_URL: ' DATABASE_URL; printf '\n'
-export DATABASE_URL
+export DATABASE_URL='mysql+pymysql://USER:PASSWORD@HOST:3306/DATABASE'
 python -m alembic upgrade head
+python main.py --sources
+python main.py                         # collect all enabled sources
+python main.py --collect --source webtekno
+python main.py --list --limit 20
+python main.py --list --source donanimhaber
+python main.py --haber 1
+python main.py --status
 ```
 
-Enter a URL in the form `mysql+pymysql://USER:PASSWORD@HOST:3306/DATABASE`.
-Percent encode reserved characters in credentials. Collection previews need
-internet access and Python only.
+Use the existing MySQL database in `DATABASE_URL`; do not recreate it. The
+migration command applies only missing revisions. Source IDs are displayed by
+`--sources`. `--list` defaults to enabled sources, while `--haber ID` can still
+retrieve a historical record from a disabled source.
 
-## Additional operator commands
+## Project layout
 
-```bash
-python -m seishaber.collect --source hackernews --limit 5
-python -m seishaber.collect --source cloudflare_blog --limit 5 --store
-python -m seishaber.inspect --limit 100
-python -m seishaber.inspect --limit 100 --reprocess
-mkdir -p exports
-python -m seishaber.export cloudflare_blog exports/cloudflare_blog.jsonl
-```
+| Path | Purpose |
+|---|---|
+| `main.py` | argparse entry point |
+| `seishaber/sources/` | Independent source collectors and shared RSS reader |
+| `seishaber/services/collection.py` | Callable collection service |
+| `seishaber/database/` | MySQL models and repository |
+| `config/sources.json` | Enabled sources |
+| `migrations/` | Database revisions |
+| `tests/` | Focused checks |
 
-Export writes stored raw records for the requested source. Use
-`python -m seishaber.collect --help` for source choices and cursor options.
-The optional foreground scheduler runs with `python -m seishaber.schedule`.
+The existing Docker Compose configuration remains available for MySQL. Python
+can run natively with the same `DATABASE_URL`. The management API and React dashboard run locally.
 
-## Docker
-
-Install Docker Engine with Compose v2. Copy the example and replace the two
-placeholders with distinct random hexadecimal passwords. The database uses a
-named volume and has no published port.
-
-```bash
-cp .env.example .env
-chmod 600 .env
-# Edit .env before continuing.
-docker compose config
-docker compose up -d db
-docker compose build app
-docker compose run --rm app python -m alembic upgrade head
-docker compose run --rm app python main.py --collect --source hackernews
-docker compose run --rm app python main.py --list
-```
-
-The app runs as a non-root user. The Compose configuration has been checked.
-Container startup and restart persistence still need a runtime check. Keep the volume across restarts and reuse the
-same database credentials. See [Docker startup order](https://docs.docker.com/compose/how-tos/startup-order/)
-and the [official MySQL image](https://hub.docker.com/_/mysql).
-
-## Environment and testing
-
-- `DATABASE_URL`: MySQL URL for storage, migrations, inspection and export.
-- `MYSQL_TEST_URL`: optional URL to a disposable MySQL database. The integration test clears tables in that schema.
-- `SEISHABER_GITHUB_REPOSITORY`: public release repository (default `cli/cli`).
-- `CLOUDFLARE_USER_AGENT`: set an operator contact for regular Status polling.
-- `MYSQL_PASSWORD` and `MYSQL_ROOT_PASSWORD`: Compose initialization credentials. Linux commands use the shell environment.
+## Tests
 
 ```bash
 python -m pip install pytest
 python -m pytest -q
 ```
 
-The MySQL integration test is skipped unless `MYSQL_TEST_URL` is set.
+The MySQL integration test requires a disposable `MYSQL_TEST_URL` and otherwise
+skips. Do not point that test at the production database because it clears its
+test tables.
 
-## Limitations and roadmap
+## Local management API
 
-Collection covers one bounded window per pass. Cursors are managed by the caller.
-Records are deduplicated within a source and retain attribution. Sources store
-metadata, and retention rules vary by source. GitHub's public API is rate
-limited. The foreground scheduler is intended for one instance per database.
-
-Future work includes repeatable deployment and restart checks, operational
-monitoring, and persisted collection checkpoints. See [source notes](docs/SOURCES.md)
-and [development tasks](docs/TASKS.md).
-
-## Direct application commands
-
-The supported entry point is `python main.py` (or `python3 main.py`). Install
-`requirements.txt`, set `DATABASE_URL`, and apply `python3 -m alembic upgrade head`
-before database commands. Compose remains optional for the Python process.
+Install the API dependencies from `requirements.txt` in the same virtual
+environment, set `DATABASE_URL`, and apply `python -m alembic upgrade head`.
+The management API binds to localhost by default:
 
 ```bash
-python main.py --help
-python main.py --sources
-python main.py                        # collect enabled sources
-python main.py --collect --source hackernews
-python main.py --collect --source cloudflare
-python main.py --list --limit 20
-python main.py --haber 1
-python main.py --ai --haber 1
-python main.py --ai --haber 1 --force
-python main.py --ai --all --limit 20
-python main.py --export --source cloudflare_blog
-python main.py --status
+cd /home/prisma/Desktop/seisHaber
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+export DATABASE_URL='mysql+pymysql://USER:PASSWORD@HOST:3306/DATABASE'
+python -m alembic upgrade head
+python api/server.py
 ```
 
-Cloudflare feed IDs are `cloudflare_blog`, `cloudflare_changelog`,
-`cloudflare_status_incidents`, and `cloudflare_status_maintenance`.
-`config/sources.json` selects sources for the default collection pass.
-Exports are written to `exports/<source>.jsonl`.
+Optional `API_PORT` defaults to `8000`. `FRONTEND_ORIGIN` defaults to
+`http://localhost:5173` and is the only allowed browser origin. Keep the API
+bound to localhost while management endpoints are unauthenticated. Run one API
+worker; collection jobs are serialized and same-source overlap is rejected.
 
-Summarization currently uses a conservative local extractive method. Retained
-source metadata usually contains only a title; the output preserves that title,
-flags verification, and does not claim additional facts or translate English
-text. Gemini integration and the web interface are deferred.
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/health` | Database health and article count |
+| GET | `/api/articles` | Paginated articles; `page`, `page_size`, `search`, `source`, `published_from`, `published_to`, `saved`, `sort_by`, `sort_order` |
+| GET | `/api/articles/{id}` | One persistent article |
+| PATCH | `/api/articles/{id}/saved` | `{"saved": true}` or `false` |
+| GET | `/api/sources` | Registered sources and MySQL-backed enabled states |
+| PATCH | `/api/sources/{id}` | `{"enabled": true}` or `false`; respected by `main.py` |
+| POST | `/api/collect` | `{"source": "webtekno"}` or an empty body for all enabled sources; returns job ID |
+| GET | `/api/runs` | API jobs and historical per-source collection runs |
+| GET | `/api/runs/{id}` | An API job and its per-source results |
 
-The module commands above remain available for existing operator workflows;
-`main.py` is the primary entry point. Historical feature worktrees live in
-`.worktrees/` inside this project and are ignored by the main worktree.
+The API reuses the existing collection service and MySQL repository. It does
+not implement a frontend. Historical records and tables are retained.
+
+## Editorial dashboard
+
+Start the API as above, then run the existing React application:
+
+```bash
+cd /home/prisma/Desktop/seisHaber/dashboard
+npm ci
+npm run dev
+```
+
+Open `http://127.0.0.1:5173`. Editors can filter by editorial status,
+category and tag; update one or many statuses; manage notes; view approved and
+archived articles; and review or manually create article groups. Group
+suggestions are generated on demand from title terms and publication proximity.
+They are never automatically confirmed. Original records remain intact.
+
+The non-destructive `0004_editorial` migration adds editorial fields and note
+and group tables. `NEW` is the default for existing and newly collected records.

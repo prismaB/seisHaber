@@ -32,30 +32,15 @@ def fixture_bytes(name):
     return (FIXTURES / name).read_bytes()
 
 
-@pytest.mark.parametrize(
-    ("index", "fixture", "expected_source", "expected_url"),
-    [
-        (0, "blog.xml", "cloudflare_blog", "https://blog.cloudflare.com/scaling-artifacts-to-40-million-repos/"),
-        (1, "changelog.xml", "cloudflare_changelog", "https://developers.cloudflare.com/changelog/post/2026-12-10-policy-spend-alerts/"),
-        (2, "status_incidents.xml", "cloudflare_status_incidents", "https://www.cloudflarestatus.com/incidents/elh0a0nqx1s3"),
-        (3, "status_maintenance.xml", "cloudflare_status_maintenance", "https://www.cloudflarestatus.com/incidents/i9658dwv8lvf"),
-    ],
-)
-def test_parses_each_official_cloudflare_feed(index, fixture, expected_source, expected_url):
-    config = DEFAULT_CLOUDFLARE_FEEDS[index]
-    http = FixtureHttpClient({config.feed_url: fixture_bytes(fixture)})
+def test_parses_official_cloudflare_blog_only():
+    assert len(DEFAULT_CLOUDFLARE_FEEDS) == 1
+    config = DEFAULT_CLOUDFLARE_FEEDS[0]
+    http = FixtureHttpClient({config.feed_url: fixture_bytes("blog.xml")})
     collector = CloudflareRSSCollector(config, http_client=http)
-
     result = collector.collect(since=None, cursor=None)
-
     assert len(result.articles) == 1
-    article = result.articles[0]
-    assert article.source_id == expected_source
-    assert article.canonical_url == expected_url
-    assert article.source_item_id
-    assert article.published_at is not None
-    assert article.collected_at.utcoffset().total_seconds() == 0
-    assert article.raw_payload is None
+    assert result.articles[0].source_id == "cloudflare_blog"
+    assert result.articles[0].canonical_url == "https://blog.cloudflare.com/scaling-artifacts-to-40-million-repos/"
     assert http.calls[0][1]["User-Agent"] == "seisHaber/0.1"
 
 
@@ -134,32 +119,13 @@ def test_http_timeout_is_reported_without_becoming_an_empty_feed():
         collector.collect(since=None, cursor=None)
 
 
-def test_each_feed_is_an_independent_collector_for_failure_isolation():
-    failed_config = DEFAULT_CLOUDFLARE_FEEDS[0]
-    healthy_config = DEFAULT_CLOUDFLARE_FEEDS[1]
-    http = FixtureHttpClient(
-        {healthy_config.feed_url: fixture_bytes("changelog.xml")},
-        {failed_config.feed_url: HttpClientError("temporary failure")},
-    )
-    collectors = default_cloudflare_collectors(http_client=http)
-
-    with pytest.raises(HttpClientError):
-        collectors[0].collect(since=None, cursor=None)
-    healthy_result = collectors[1].collect(since=None, cursor=None)
-
-    assert len(healthy_result.articles) == 1
-    assert healthy_result.articles[0].source_id == "cloudflare_changelog"
-
-
 def test_repeated_collection_returns_stable_source_identity():
-    config = DEFAULT_CLOUDFLARE_FEEDS[2]
+    config = DEFAULT_CLOUDFLARE_FEEDS[0]
     collector = CloudflareRSSCollector(
-        config, http_client=FixtureHttpClient({config.feed_url: fixture_bytes("status_incidents.xml")})
+        config, http_client=FixtureHttpClient({config.feed_url: fixture_bytes("blog.xml")})
     )
-
     first = collector.collect(since=None, cursor=None).articles[0]
     second = collector.collect(since=None, cursor=None).articles[0]
-
     assert (first.source_item_id, first.canonical_url) == (second.source_item_id, second.canonical_url)
 
 

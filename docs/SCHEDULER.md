@@ -1,6 +1,6 @@
 # Scheduler
 
-Run `python -m seis_haber.schedule` in the configured virtual environment
+Run `python -m seishaber.schedule` in the configured virtual environment
 after migrating the database. Configure each supported source independently
 in `config/scheduler.toml`. The scheduler marks unfinished source runs as
 failed before dispatch and records the outcome of each new collection pass.
@@ -20,5 +20,4 @@ finish before shutdown. Keep one scheduler instance per database.
 
 A source pass stores a bounded set of recent entries. No historical backfill
 or persisted feed cursor is configured. Adjust the source limit and interval
-to the expected volume. Set `CLOUDFLARE_USER_AGENT` to include an operator
-contact URL or email before polling Cloudflare Status regularly.
+to the expected volume. The default schedule contains only enabled Turkish RSS sources and inspection.

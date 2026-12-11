@@ -3,6 +3,7 @@
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     Computed,
     DateTime,
     ForeignKey,
@@ -47,6 +48,8 @@ class RawRecordModel(Base):
         UniqueConstraint("source_id", "canonical_identity", name="uq_raw_source_url"),
         Index("ix_raw_records_source_collected", "source_id", "collected_at", "id"),
         Index("ix_raw_records_inspection", "inspection_status", "id"),
+        Index("ix_raw_records_saved", "saved", "id"),
+        Index("ix_raw_records_editorial", "editorial_status", "id"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -81,6 +84,10 @@ class RawRecordModel(Base):
     first_seen_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.current_timestamp())
     last_seen_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.current_timestamp())
     collection_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default=text("1"))
+    saved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("0"))
+    editorial_status: Mapped[str] = mapped_column(String(16), nullable=False, default="NEW", server_default="NEW")
+    editorial_category: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    editorial_tags: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
 
 class InspectedArticleModel(Base):
@@ -126,3 +133,52 @@ class SummaryFailureModel(Base):
     article_id: Mapped[int] = mapped_column(Integer, ForeignKey("raw_records.id", ondelete="RESTRICT"), nullable=False)
     error: Mapped[str] = mapped_column(Text, nullable=False)
     occurred_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.current_timestamp())
+
+
+class SourceSettingModel(Base):
+    """Persistent enabled state shared by the CLI and API."""
+
+    __tablename__ = "source_settings"
+    source_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("0"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.current_timestamp())
+
+
+class CollectionJobModel(Base):
+    """One API-triggered collection request."""
+
+    __tablename__ = "collection_jobs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    requested_source: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    results: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.current_timestamp())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class EditorNoteModel(Base):
+    __tablename__ = "editor_notes"
+    __table_args__ = (Index("ix_editor_notes_article", "article_id", "id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    article_id: Mapped[int] = mapped_column(Integer, ForeignKey("raw_records.id", ondelete="RESTRICT"), nullable=False)
+    owner_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp(), nullable=False)
+
+
+class ArticleGroupModel(Base):
+    __tablename__ = "article_groups"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    pair_key: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    primary_article_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("raw_records.id", ondelete="RESTRICT"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp(), nullable=False)
+
+
+class GroupArticleModel(Base):
+    __tablename__ = "group_articles"
+    __table_args__ = (Index("ix_group_articles_article", "article_id", "group_id"),)
+    group_id: Mapped[int] = mapped_column(Integer, ForeignKey("article_groups.id", ondelete="CASCADE"), primary_key=True)
+    article_id: Mapped[int] = mapped_column(Integer, ForeignKey("raw_records.id", ondelete="RESTRICT"), primary_key=True)

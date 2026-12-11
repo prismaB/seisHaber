@@ -13,18 +13,39 @@ from seishaber.sources.cloudflare_config import DEFAULT_CLOUDFLARE_FEEDS, DEFAUL
 from seishaber.sources.github import GitHubBlogCollector, GitHubReleasesCollector
 from seishaber.sources.hackernews import HackerNewsCollector, HackerNewsConfig
 from seishaber.sources.huggingface import HuggingFaceBlogCollector
+from seishaber.sources.donanimhaber import DonanimhaberCollector
+from seishaber.sources.webtekno import WebteknoCollector
+from seishaber.sources.shiftdelete import ShiftdeleteCollector
+from seishaber.sources.webrazzi import WebrazziCollector
+from seishaber.sources.technopat import TechnopatCollector
+from seishaber.sources.chip import ChipCollector
+from seishaber.sources.log import LogCollector
+from seishaber.sources.teknoblog import TeknoblogCollector
 from seishaber.operations import open_repository
 from seishaber.parsing import clean_text
 
 
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config" / "hackernews.toml"
 CLOUDFLARE_FEEDS = {feed.source_id: feed for feed in DEFAULT_CLOUDFLARE_FEEDS}
-SOURCES = ("hackernews", *CLOUDFLARE_FEEDS, "github_blog", "github_releases", "huggingface_blog")
+TURKISH_COLLECTORS = {
+    "donanimhaber": DonanimhaberCollector,
+    "webtekno": WebteknoCollector,
+    "shiftdelete": ShiftdeleteCollector,
+    "webrazzi": WebrazziCollector,
+    "technopat": TechnopatCollector,
+    "chip": ChipCollector,
+    "log": LogCollector,
+    "teknoblog": TeknoblogCollector,
+}
+SOURCES = (*TURKISH_COLLECTORS, "hackernews", *CLOUDFLARE_FEEDS,
+           "github_blog", "github_releases", "huggingface_blog")
 
 
 def build_collector(source, *, config_path=DEFAULT_CONFIG, limit=None):
     if limit is not None and not 1 <= limit <= 500:
         raise ValueError("limit must be between 1 and 500")
+    if source in TURKISH_COLLECTORS:
+        return TURKISH_COLLECTORS[source](max_entries=50 if limit is None else limit)
     if source == "hackernews":
         with config_path.open("rb") as stream:
             config = HackerNewsConfig(**tomllib.load(stream)["hackernews"])

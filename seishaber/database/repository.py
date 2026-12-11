@@ -10,11 +10,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from sqlalchemy import Engine, delete, func, insert, select, update
+from sqlalchemy import Engine, and_, delete, func, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from seishaber.inspection.engine import InspectionTransientError
-from .models import InspectedArticleModel, RawRecordModel, SourceRunModel, SummaryModel, SummaryFailureModel
+from .models import InspectedArticleModel, RawRecordModel, SourceRunModel, SourceSettingModel, CollectionJobModel
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,7 +192,7 @@ class RawRecordRepository:
                 RawRecordModel.collected_at,
                 RawRecordModel.raw_payload,
             )
-            .where(RawRecordModel.source_id.like("cloudflare_%") if source_id == "cloudflare"
+            .where(RawRecordModel.source_id == "cloudflare_blog" if source_id == "cloudflare"
                    else RawRecordModel.source_id == source_id)
             .order_by(RawRecordModel.id)
         )
@@ -297,12 +297,129 @@ class RawRecordRepository:
         with self.engine.connect() as connection:
             return connection.execute(statement).first() is not None
 
-    def list_articles(self, *, source_id=None, limit=20):
+    def source_settings(self):
+        with self.engine.connect() as connection:
+            return {row.source_id: bool(row.enabled) for row in
+                    connection.execute(select(SourceSettingModel.source_id, SourceSettingModel.enabled))}
+
+    def set_source_enabled(self, source_id, enabled):
+        with self.engine.begin() as connection:
+            result = connection.execute(update(SourceSettingModel)
+                .where(SourceSettingModel.source_id == source_id)
+                .values(enabled=enabled, updated_at=func.current_timestamp()))
+            return result.rowcount == 1
+
+    def set_saved(self, article_id, saved):
+        with self.engine.begin() as connection:
+            result = connection.execute(update(RawRecordModel)
+                .where(RawRecordModel.id == article_id).values(saved=saved))
+            return result.rowcount == 1
+
+    def query_articles(self, *, page=1, page_size=20, search=None, source=None, source_ids=None,
+                       editorial_status=None, category=None, tag=None,
+                       published_from=None, published_to=None, saved=None,
+                       sort_by="published_at", sort_order="desc"):
+        conditions = []
+        if source:
+            conditions.append(RawRecordModel.source_id == source)
+        elif source_ids is not None:
+            conditions.append(RawRecordModel.source_id.in_(source_ids))
+        if search:
+            escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            pattern = f"%{escaped}%"
+            conditions.append(or_(RawRecordModel.title.ilike(pattern, escape="\\"),
+                                  RawRecordModel.raw_payload["description"].as_string().ilike(pattern, escape="\\")))
+        if published_from:
+            conditions.append(RawRecordModel.published_at >= published_from)
+        if published_to:
+            conditions.append(RawRecordModel.published_at <= published_to)
+        if saved is not None:
+            conditions.append(RawRecordModel.saved == saved)
+        if editorial_status:
+            conditions.append(RawRecordModel.editorial_status == editorial_status)
+        if category:
+            conditions.append(RawRecordModel.editorial_category == category)
+        if tag:
+            conditions.append(func.json_contains(RawRecordModel.editorial_tags, json.dumps(tag, ensure_ascii=False)) == 1)
+        where = and_(*conditions) if conditions else True
+        field = RawRecordModel.published_at if sort_by == "published_at" else RawRecordModel.collected_at
+        order = field.asc() if sort_order == "asc" else field.desc()
+        query = (select(RawRecordModel.id, RawRecordModel.source_id, RawRecordModel.title,
+                        RawRecordModel.canonical_url, RawRecordModel.published_at,
+                        RawRecordModel.collected_at, RawRecordModel.raw_payload,
+                        RawRecordModel.saved, RawRecordModel.editorial_status,
+                        RawRecordModel.editorial_category, RawRecordModel.editorial_tags)
+                 .where(where).order_by(order, RawRecordModel.id.desc())
+                 .offset((page - 1) * page_size).limit(page_size))
+        with self.engine.connect() as connection:
+            total = connection.execute(select(func.count()).select_from(RawRecordModel).where(where)).scalar_one()
+            items = [self._serialize_article(dict(row)) for row in connection.execute(query).mappings()]
+        return {"items": items, "total": total, "page": page, "page_size": page_size}
+
+    def recover_interrupted_jobs(self):
+        with self.engine.begin() as connection:
+            result = connection.execute(update(CollectionJobModel)
+                .where(CollectionJobModel.status.in_(("queued", "running")))
+                .values(status="failed", results=[{"error": "API process stopped before completion"}],
+                        finished_at=func.current_timestamp()))
+            return result.rowcount
+
+    def create_job(self, requested_source):
+        with self.engine.begin() as connection:
+            result = connection.execute(insert(CollectionJobModel).values(
+                requested_source=requested_source, status="queued"))
+            return int(result.inserted_primary_key[0])
+
+    def update_job(self, job_id, status, results=None):
+        with self.engine.begin() as connection:
+            connection.execute(update(CollectionJobModel).where(CollectionJobModel.id == job_id)
+                .values(status=status, results=results,
+                        finished_at=func.current_timestamp() if status in {"succeeded", "failed", "partial"} else None))
+
+    @staticmethod
+    def _serialize_job(row):
+        record = dict(row)
+        for key in ("created_at", "finished_at"):
+            if record.get(key):
+                record[key] = record[key].replace(tzinfo=timezone.utc).isoformat()
+        return record
+
+    def get_job(self, job_id):
+        with self.engine.connect() as connection:
+            row = connection.execute(select(CollectionJobModel.__table__)
+                                     .where(CollectionJobModel.id == job_id)).mappings().one_or_none()
+            return self._serialize_job(row) if row else None
+
+    def list_jobs(self, limit=50):
+        with self.engine.connect() as connection:
+            rows = connection.execute(select(CollectionJobModel.__table__)
+                .order_by(CollectionJobModel.id.desc()).limit(limit)).mappings()
+            return [self._serialize_job(row) for row in rows]
+
+    def list_source_runs(self, limit=50):
+        with self.engine.connect() as connection:
+            rows = connection.execute(select(SourceRunModel.__table__)
+                .order_by(SourceRunModel.id.desc()).limit(limit)).mappings()
+            runs = []
+            for row in rows:
+                record = dict(row)
+                for key in ("started_at", "finished_at"):
+                    if record.get(key):
+                        record[key] = record[key].replace(tzinfo=timezone.utc).isoformat()
+                runs.append(record)
+            return runs
+
+    def list_articles(self, *, source_id=None, source_ids=None, limit=20):
         statement = select(RawRecordModel.id, RawRecordModel.source_id, RawRecordModel.title,
                            RawRecordModel.canonical_url, RawRecordModel.published_at,
-                           RawRecordModel.collected_at).order_by(RawRecordModel.id.desc()).limit(limit)
+                           RawRecordModel.collected_at, RawRecordModel.raw_payload,
+                           RawRecordModel.collection_status, RawRecordModel.saved,
+                           RawRecordModel.editorial_status, RawRecordModel.editorial_category,
+                           RawRecordModel.editorial_tags).order_by(RawRecordModel.id.desc()).limit(limit)
+        if source_ids is not None:
+            statement = statement.where(RawRecordModel.source_id.in_(source_ids))
         if source_id:
-            statement = statement.where(RawRecordModel.source_id.like("cloudflare_%") if source_id == "cloudflare"
+            statement = statement.where(RawRecordModel.source_id == "cloudflare_blog" if source_id == "cloudflare"
                                         else RawRecordModel.source_id == source_id)
         with self.engine.connect() as connection:
             return [self._serialize_article(dict(row)) for row in connection.execute(statement).mappings()]
@@ -320,43 +437,23 @@ class RawRecordRepository:
         for key, value in list(record.items()):
             if isinstance(value, datetime):
                 record[key] = value.replace(tzinfo=timezone.utc).isoformat()
+        metadata = record.pop("raw_payload", None) or {}
+        if isinstance(metadata, dict):
+            record.setdefault("source_name", metadata.get("source_name", record.get("source_id")))
+            for key in ("author", "category", "tags", "language"):
+                record.setdefault(key, metadata.get(key))
+        if "inspection_status" in record:
+            record["processing_status"] = record["inspection_status"]
+        elif "collection_status" in record:
+            record["processing_status"] = record["collection_status"]
+        record.setdefault("description", None)
+        record["original_url"] = record.get("canonical_url")
         return record
-
-    def get_summary(self, article_id):
-        with self.engine.connect() as connection:
-            row = connection.execute(select(SummaryModel.__table__).where(SummaryModel.article_id == article_id)).mappings().one_or_none()
-            if row is None:
-                return None
-            return {**row.payload, "provider_name": row.provider_name,
-                    "provider_version": row.provider_version,
-                    "processing_status": row.processing_status,
-                    "generated_at": row.generated_at.replace(tzinfo=timezone.utc).isoformat()}
-
-    def save_summary(self, article_id, payload, provider_name, provider_version):
-        with self.engine.begin() as connection:
-            existing = connection.execute(select(SummaryModel.id).where(SummaryModel.article_id == article_id)).scalar_one_or_none()
-            values = dict(payload=payload, provider_name=provider_name, provider_version=provider_version,
-                          processing_status="succeeded", generated_at=func.current_timestamp())
-            if existing is None:
-                connection.execute(insert(SummaryModel).values(article_id=article_id, **values))
-            else:
-                connection.execute(update(SummaryModel).where(SummaryModel.id == existing).values(**values))
-
-    def record_summary_failure(self, article_id, error):
-        with self.engine.begin() as connection:
-            connection.execute(insert(SummaryFailureModel).values(article_id=article_id, error=error[:2000]))
-
-    def pending_summary_ids(self, limit):
-        statement = (select(RawRecordModel.id).outerjoin(SummaryModel, SummaryModel.article_id == RawRecordModel.id)
-                     .where(SummaryModel.id.is_(None)).order_by(RawRecordModel.id).limit(limit))
-        with self.engine.connect() as connection:
-            return list(connection.scalars(statement))
 
     def status(self):
         with self.engine.connect() as connection:
             return {"database": connection.exec_driver_sql("SELECT DATABASE()").scalar_one(),
-                    "articles": connection.execute(select(func.count()).select_from(RawRecordModel)).scalar_one(),
-                    "summaries": connection.execute(select(func.count()).select_from(SummaryModel)).scalar_one()}
+                    "articles": connection.execute(select(func.count()).select_from(RawRecordModel)).scalar_one()}
 
     def export_jsonl(self, source_id: str, destination: str | Path) -> int:
         """Export a source's stored schema-v1 records as stable UTF-8 JSONL."""

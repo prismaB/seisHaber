@@ -20,10 +20,7 @@ class CloudflareFeedConfig:
 
 
 DEFAULT_CLOUDFLARE_FEEDS = (
-    CloudflareFeedConfig("cloudflare_blog", "https://blog.cloudflare.com/rss/"),
-    CloudflareFeedConfig("cloudflare_changelog", "https://developers.cloudflare.com/changelog/rss/index.xml"),
-    CloudflareFeedConfig("cloudflare_status_incidents", "https://www.cloudflarestatus.com/api/v3/incidents.rss"),
-    CloudflareFeedConfig("cloudflare_status_maintenance", "https://www.cloudflarestatus.com/api/v3/maintenance.rss"),
+    CloudflareFeedConfig("cloudflare_blog", "https://blog.cloudflare.com/rss"),
 )
 
 DEFAULT_USER_AGENT = "seisHaber/0.1"
