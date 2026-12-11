@@ -1,3 +1,7 @@
+import type { EditorialStatus } from './api/types'
+
+export const editorialStates: EditorialStatus[] = ['NEW', 'IN_REVIEW', 'APPROVED', 'REJECTED', 'ARCHIVED']
+
 export function formatDate(value?: string | null) {
   if (!value) return '—'
   const date = new Date(value)

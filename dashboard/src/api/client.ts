@@ -24,6 +24,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.status === 204 ? undefined as T : response.json() as Promise<T>
 }
 
+export const defaultArticleFilters: ArticleFilters = {
+  page: 1, search: '', source: '', published_from: '', published_to: '',
+  sort_order: 'desc', saved: false, editorial_status: '', category: '', tag: '',
+}
+
 export const api = {
   articles: (filters: ArticleFilters) => {
     const params = new URLSearchParams({ page: String(filters.page), page_size: '20', sort_by: 'published_at', sort_order: filters.sort_order })
