@@ -30,3 +30,7 @@ node_modules/
 apps/*/dist/
 apps/*/node_modules/
 *.tsbuildinfo
+# Obsolete local build output; source implementation is retained in Git history.
+/dashboard/
+# Prisma migration SQL is source code, not a database backup.
+!apps/api/prisma/migrations/**/migration.sql
