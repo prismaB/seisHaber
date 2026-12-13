@@ -1,25 +1,43 @@
 services:
   db:
-    image: mysql:8.4
+    image: ${MYSQL_IMAGE:-mysql:8.4}
     environment:
       MYSQL_DATABASE: seishaber
       MYSQL_USER: seishaber
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}
+      TZ: UTC
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --protocol=TCP -h 127.0.0.1 -u \"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" -e 'SELECT 1' >/dev/null"]
-      interval: 5s
-      timeout: 4s
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -u "$$MYSQL_USER" "$$MYSQL_DATABASE" -e "SELECT 1" >/dev/null']
+      interval: 10s
+      timeout: 5s
       retries: 20
-      start_period: 30s
-  app:
-    build: .
+  api:
+    build:
+      context: .
+      target: api
     environment:
-      DATABASE_URL: "mysql+pymysql://seishaber:${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}@db:3306/seishaber"
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL with db as host}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:8080}
+      NODE_ENV: ${NODE_ENV:-development}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      HOST: 0.0.0.0
+      PORT: 3000
+      X_BEARER_TOKEN: ${X_BEARER_TOKEN:-}
     depends_on:
       db:
         condition: service_healthy
+  web:
+    build:
+      context: .
+      target: web
+    ports:
+      - 127.0.0.1:8080:80
+    depends_on:
+      - api
 volumes:
   mysql-data:
+    name: ${MYSQL_VOLUME_NAME:-seishaber-v2-mysql-data}

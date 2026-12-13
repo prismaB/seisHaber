@@ -1,0 +1,14 @@
+{
+  "name": "seishaber",
+  "private": true,
+  "packageManager": "pnpm@10.27.0",
+  "scripts": {
+    "dev": "corepack pnpm --parallel --filter './apps/*' dev",
+    "build": "corepack pnpm --recursive build",
+    "test": "corepack pnpm --recursive test",
+    "typecheck": "corepack pnpm --recursive typecheck",
+    "lint": "corepack pnpm --recursive typecheck",
+    "db:generate": "corepack pnpm --filter @seishaber/api prisma:generate",
+    "db:migrate": "corepack pnpm --filter @seishaber/api exec prisma migrate deploy"
+  }
+}

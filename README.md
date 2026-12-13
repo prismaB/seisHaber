@@ -1,136 +1,64 @@
-# seisHaber
+# seisHaber V2
 
-seisHaber collects Turkish technology news and stores source-attributed records
-in MySQL. The root `main.py` is the direct command-line entry point. The
-collection service can also be called from a future FastAPI backend; the React dashboard consumes the local FastAPI backend.
+Private Turkish editorial workspace for authorized SEIS University Club IT members. V2 uses a pnpm workspace with NestJS, Prisma/MySQL and React/Vite. The approved UI follows Linear's compact dark application layout. There is no public registration or public news feed.
 
-## Sources
+## Structure
 
-Enabled by default: DonanımHaber, Webtekno, ShiftDelete.Net and Webrazzi.
-Technopat is registered but disabled because its candidate RSS feed returned
-HTTP 403. CHIP Online, LOG, Teknoblog and the existing international collectors
-remain available for explicit runs only. Cloudflare supports its Blog feed
-only. See [source verification](docs/SOURCES.md).
+- `apps/api`: authentication, editorial API, official X collection and Prisma schema.
+- `apps/web`: protected React workspace and administration pages.
+- `infra`: same-origin nginx reverse proxy.
+- `docs/MIGRATION.md`: inspected legacy schema, counts and backup evidence.
+- `docs/VERIFICATION.md`: executed checks and remaining limitations.
 
-Feeds provide original titles, URLs, publication dates and sometimes author or
-category metadata. Descriptions and complete article text are not retained
-until reuse permission is established. Filtering excludes clear promotions,
-shopping, unrelated car and entertainment items. Existing MySQL records are
-preserved, including records from previously enabled sources.
+## Configuration and installation
 
-## Run from the project directory
+Use Node.js 22.12+ and pnpm 10.27.0. From the repository root:
 
-```bash
-cd /home/prisma/Desktop/seisHaber
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-export DATABASE_URL='mysql+pymysql://USER:PASSWORD@HOST:3306/DATABASE'
-python -m alembic upgrade head
-python main.py --sources
-python main.py                         # collect all enabled sources
-python main.py --collect --source webtekno
-python main.py --list --limit 20
-python main.py --list --source donanimhaber
-python main.py --haber 1
-python main.py --status
+```sh
+corepack pnpm install --frozen-lockfile
+cp .env.example .env
 ```
 
-Use the existing MySQL database in `DATABASE_URL`; do not recreate it. The
-migration command applies only missing revisions. Source IDs are displayed by
-`--sources`. `--list` defaults to enabled sources, while `--haber ID` can still
-retrieve a historical record from a disabled source.
+Replace every placeholder. Generate independent random database passwords and a session secret of at least 32 characters, for example with `openssl rand -hex 32`. Percent-encode database credentials in `DATABASE_URL`. Credentials remain server-side. Root `.env` is intended for Docker Compose; native commands require those values in the process environment.
 
-## Project layout
+## Docker
 
-| Path | Purpose |
-|---|---|
-| `main.py` | argparse entry point |
-| `seishaber/sources/` | Independent source collectors and shared RSS reader |
-| `seishaber/services/collection.py` | Callable collection service |
-| `seishaber/database/` | MySQL models and repository |
-| `config/sources.json` | Enabled sources |
-| `migrations/` | Database revisions |
-| `tests/` | Focused checks |
-
-The existing Docker Compose configuration remains available for MySQL. Python
-can run natively with the same `DATABASE_URL`. The management API and React dashboard run locally.
-
-## Tests
-
-```bash
-python -m pip install pytest
-python -m pytest -q
+```sh
+docker compose up -d --build
+docker compose exec api pnpm db:migrate
 ```
 
-The MySQL integration test requires a disposable `MYSQL_TEST_URL` and otherwise
-skips. Do not point that test at the production database because it clears its
-test tables.
+MySQL is private to the Compose network. Open `http://localhost:8080`. Compose uses the dedicated `seishaber-v2-mysql-data` volume. Never select a legacy volume from a newer MySQL version. Do not use `down -v` against retained data. Run migrations only after schema inspection and a verified backup; startup never performs a database reset.
 
-## Local management API
+## Native development
 
-Install the API dependencies from `requirements.txt` in the same virtual
-environment, set `DATABASE_URL`, and apply `python -m alembic upgrade head`.
-The management API binds to localhost by default:
+Point `DATABASE_URL` to an accessible MySQL server using `127.0.0.1` rather than the Docker-only `db` hostname. Set `WEB_ORIGIN=http://127.0.0.1:5173` and a valid `SESSION_SECRET` in the shell environment. Then:
 
-```bash
-cd /home/prisma/Desktop/seisHaber
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-export DATABASE_URL='mysql+pymysql://USER:PASSWORD@HOST:3306/DATABASE'
-python -m alembic upgrade head
-export SEISHABER_EDITOR_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
-python -m api.server
+```sh
+corepack pnpm db:generate
+corepack pnpm db:migrate
+corepack pnpm dev
 ```
 
-Optional `API_PORT` defaults to `8000`. `FRONTEND_ORIGIN` defaults to
-`http://localhost:5173` and is the only allowed browser origin. Keep the API
-bound to loopback for local editing. Run one API worker; collection jobs are
-serialized and same-source overlap is rejected.
+Vite runs at `127.0.0.1:5173` and proxies `/api` to NestJS at `127.0.0.1:3000`. Initialize the first administrator using environment variables in your shell: `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` and `ADMIN_POSITION`, then run `corepack pnpm --filter @seishaber/api admin:init`. Avoid placing actual passwords in shell history. The command rejects initialization when an active administrator already exists. No default credentials are provided.
 
-Store the generated editor token in a secret manager for reuse across server
-restarts. The token grants the editor role and is supplied as
-`Authorization: Bearer <token>`. A missing or malformed server token disables
-editor endpoints while public reads remain available. Keep this shared
-credential out of shell history, repository files, logs and all `VITE_*`
-variables. Use HTTPS wherever requests leave loopback. Rotate the server
-token to revoke the previous one.
+## Verification
 
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/api/health` | Database health and article count |
-| GET | `/api/articles` | Public approved articles from enabled sources; `page`, `page_size`, `search`, `source` |
-| GET | `/api/articles/{id}` | Public article detail; hidden articles return 404 |
-| GET | `/api/sources` | Enabled sources for public filtering |
-| GET | `/api/admin/session` | Verify editor access |
-| GET | `/api/admin/articles` | Editor article list with full editorial filters |
-| GET | `/api/admin/articles/{id}` | Editor article detail across all statuses |
-| GET | `/api/admin/sources` | All registered sources and stored enabled states |
-| PATCH | `/api/articles/{id}/saved` | `{"saved": true}` or `false` |
-| PATCH | `/api/sources/{id}` | `{"enabled": true}` or `false`; respected by `main.py` |
-| POST | `/api/collect` | `{"source": "webtekno"}` or an empty body for all enabled sources; returns job ID |
-| GET | `/api/runs` | API jobs and historical per-source collection runs |
-| GET | `/api/runs/{id}` | An API job and its per-source results |
-
-Saved state, collection, run history, source settings, editorial data, notes
-and groups require editor access. The API reuses the existing collection service and MySQL repository. It does
-not implement a frontend. Historical records and tables are retained.
-
-## Editorial dashboard
-
-Start the API as above, then run the existing React application:
-
-```bash
-cd /home/prisma/Desktop/seisHaber/dashboard
-npm ci
-npm run dev
+```sh
+corepack pnpm lint
+corepack pnpm typecheck
+corepack pnpm test
+corepack pnpm build
 ```
 
-Open `http://127.0.0.1:5173/admin` and enter the server editor token. Editors can filter by editorial status,
-category and tag; update one or many statuses; manage notes; view approved and
-archived articles; and review or manually create article groups. Group
-suggestions are generated on demand from title terms and publication proximity.
-They are never automatically confirmed. Original records remain intact.
+`lint` currently runs the strict TypeScript static checks. Actual browser and API test results, including fixture and live integration distinctions, belong in `docs/VERIFICATION.md`. Do not infer production security from compilation or unit tests alone.
 
-The non-destructive `0004_editorial` migration adds editorial fields and note
-and group tables. `NEW` is the default for existing and newly collected records.
+## Integrations and limitations
+
+No X accounts are enabled by default. Supply authorized `X_BEARER_TOKEN` server-side and verify account permissions, budget, storage and deletion requirements before live collection. X access is billed and is not assumed free. Official references and compatibility notes are in `docs/INTEGRATIONS.md`. Live X access has not been verified without owner credentials.
+
+Gemini remains disabled pending eligibility and provider requirements. No eligible local summarizer has been established; unavailable summarization is shown explicitly. Test summaries must never be displayed as production output.
+
+The owner-provided official SEIS logo is missing. Place it at `apps/web/public/brand/seis-logo.svg`; preserve its proportions and original file. The obsolete Python backend, RSS collectors, legacy dashboard and Alembic migrations have been removed from the active tree. They remain available in Git history before the V2 rewrite. Existing MySQL records and backups remain intact.
+
+Production requires HTTPS, secure cookies, approved integration access and review of the verification findings before deployment. Set `TRUST_PROXY=true` only when the API is reachable exclusively through a trusted reverse proxy that sets `X-Forwarded-Proto` correctly. The included nginx listens on local HTTP; configure HTTPS termination before production. Never expose the API directly with proxy trust enabled. No software license is assigned by this change.

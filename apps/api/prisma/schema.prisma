@@ -1,0 +1,128 @@
+generator client {
+ provider = "prisma-client-js"
+}
+datasource db {
+ provider = "mysql"
+}
+model User {
+ id String @id @default(uuid()) @db.Char(36)
+ email String @unique @db.VarChar(191)
+ passwordHash String @db.VarChar(255)
+ name String @db.VarChar(120)
+ clubPosition String @db.VarChar(120)
+ role Role @default(VIEWER)
+ active Boolean @default(true)
+ createdAt DateTime @default(now())
+ sources Source[]
+ summaries Summary[]
+ activity Activity[]
+ jobs SummarizationJob[]
+ @@map("v2_users")
+}
+model Session {
+ id String @id @db.VarChar(128)
+ data String @db.LongText
+ expiresAt DateTime
+ @@index([expiresAt])
+ @@map("v2_sessions")
+}
+model Source {
+ id String @id @default(uuid()) @db.Char(36)
+ externalId String @unique @db.VarChar(32)
+ username String @db.VarChar(32)
+ displayName String @db.VarChar(120)
+ accountUrl String @db.VarChar(255)
+ enabled Boolean @default(true)
+ intervalMinutes Int @default(60)
+ lastAttemptAt DateTime?
+ lastSuccessAt DateTime?
+ lastError String? @db.Text
+ leaseUntil DateTime?
+ cursor String? @db.VarChar(32)
+ createdBy String @db.Char(36)
+ creator User @relation(fields:[createdBy],references:[id],onDelete:Restrict)
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ news News[]
+ @@map("v2_sources")
+}
+model News {
+ id String @id @default(uuid()) @db.Char(36)
+ externalPostId String @unique @db.VarChar(32)
+ sourceId String @db.Char(36)
+ source Source @relation(fields:[sourceId],references:[id],onDelete:Restrict)
+ content String @db.Text
+ url String @db.VarChar(255)
+ publishedAt DateTime
+ collectedAt DateTime @default(now())
+ status String @default("NEW") @db.VarChar(16)
+ saved Boolean @default(false)
+ summaries Summary[]
+ @@index([publishedAt,id])
+ @@map("v2_news")
+}
+model Summary {
+ id String @id @default(uuid()) @db.Char(36)
+ newsId String @db.Char(36)
+ news News @relation(fields:[newsId],references:[id],onDelete:Restrict)
+ title String @db.Text
+ body String @db.Text
+ editedTitle String? @db.Text
+ editedBody String? @db.Text
+ provider String @db.VarChar(64)
+ version String @db.VarChar(64)
+ createdBy String @db.Char(36)
+ creator User @relation(fields:[createdBy],references:[id],onDelete:Restrict)
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ @@map("v2_summaries")
+}
+model Activity {
+ id String @id @default(uuid()) @db.Char(36)
+ userId String? @db.Char(36)
+ user User? @relation(fields:[userId],references:[id],onDelete:Restrict)
+ action String @db.VarChar(64)
+ resourceType String @default("APPLICATION") @db.VarChar(64)
+ metadata Json?
+ targetId String? @db.VarChar(64)
+ createdAt DateTime @default(now())
+ @@index([createdAt])
+ @@map("v2_activity_logs")
+}
+model CollectionRun {
+ id String @id @default(uuid()) @db.Char(36)
+ sourceId String @db.Char(36)
+ status String @db.VarChar(16)
+ startedAt DateTime @default(now())
+ finishedAt DateTime?
+ fetchedCount Int @default(0)
+ insertedCount Int @default(0)
+ duplicateCount Int @default(0)
+ error String? @db.Text
+ @@map("v2_collection_runs")
+}
+model SummarizationJob {
+ id String @id @default(uuid()) @db.Char(36)
+ newsId String @db.Char(36)
+ createdBy String @db.Char(36)
+ creator User @relation(fields:[createdBy],references:[id],onDelete:Restrict)
+ status String @default("PENDING") @db.VarChar(16)
+ error String? @db.Text
+ activeKey String? @unique @db.Char(36)
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ @@index([newsId,createdAt])
+ @@map("v2_summarization_jobs")
+}
+model Setting {
+ key String @id @db.VarChar(64)
+ value Json
+ updatedAt DateTime @updatedAt
+ @@map("v2_settings")
+}
+
+enum Role {
+ ADMIN
+ EDITOR
+ VIEWER
+}

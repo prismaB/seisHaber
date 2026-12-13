@@ -1,0 +1,19 @@
+packages:
+  - apps/*
+onlyBuiltDependencies:
+  - '@prisma/engines'
+  - argon2
+  - esbuild
+  - prisma
+overrides:
+  hono: ^4.13.16
+  '@hono/node-server': ^1.19.18
+  multer: ^2.5.0
+  file-type: ^21.3.2
+  effect: ^3.22.1
+  path-to-regexp: ^8.4.0
+  lodash: ^4.18.0
+  valibot: ^1.4.2
+  deepmerge-ts: ^8.0.0
+  mariadb: ^3.5.4
+  mysql2: ^3.23.1

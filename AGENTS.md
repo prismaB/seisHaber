@@ -1,12 +1,11 @@
-# seisHaber
+# seisHaber V2
 
-- Run the application from the repository root with `python main.py` or `python3 main.py`.
-- Keep `main.py` as a small argparse orchestration layer. Services expose callable functions independent of the CLI.
-- Keep each news source in its own module; reuse shared HTTP, parsing, validation and MySQL code.
-- Enable only verified Turkish technology RSS sources by default. Keep international sources disabled and exclude status or incident feeds.
-- The management backend uses FastAPI and existing services. The React dashboard manages editorial state; keep API business logic independent of frontend tooling.
-- Do not add AI, social publishing or server monitoring features.
-- MySQL is authoritative. Preserve records, source attribution, access restrictions and UTC timestamps.
-- Read the task prompt, `docs/ARCHITECTURE.md` and `docs/DECISIONS.md` before editing. Inspect Git status and work on the assigned branch.
-- Run relevant tests and inspect the final diff. Do not commit, push, merge or make destructive database changes without authorization.
+- Private Turkish editorial workspace for SEIS University Club; no public news site.
+- Use TypeScript, NestJS, Prisma, MySQL, React, Vite and pnpm workspaces. No active Python runtime.
+- MySQL is authoritative. Preserve legacy records and volumes. Inspect and back up the live database before Prisma migrations. Never reset it.
+- X is the only active source. Use official authorized API access; never scrape or invent accounts.
+- Enforce authentication, server-side sessions and roles in the API. Keep secrets server-side.
+- Follow the Linear application design direction with original SEIS branding. Visible UI text is Turkish.
+- Do not add public registration, scoring, social publishing or image generation.
+- Inspect Git status, run tests and review final diff. Work on v2-rewrite. Do not commit, push or merge without owner authorization.
 - Communicate with the owner in Turkish. Write code and technical documentation in English.

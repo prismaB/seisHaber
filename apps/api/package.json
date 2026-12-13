@@ -1,0 +1,37 @@
+{
+  "name": "@seishaber/api",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "test": "tsc -p tsconfig.json && jest --runInBand",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate dev",
+    "admin:init": "tsx src/admin-init.ts"
+  },
+  "dependencies": {
+    "@nestjs/common": "11.2.12",
+    "@nestjs/core": "11.2.12",
+    "@nestjs/platform-express": "11.2.12",
+    "@prisma/client": "7.10.1",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "@prisma/adapter-mariadb": "7.10.1",
+    "express-session": "1.18.2",
+    "argon2": "0.44.0",
+    "helmet": "8.1.0",
+    "@nestjs/schedule": "6.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.3",
+    "jest": "30.2.0",
+    "prisma": "7.10.1",
+    "tsx": "4.21.0",
+    "typescript": "5.9.3",
+    "@types/express-session": "1.18.2",
+    "@types/express": "5.0.6"
+  }
+}

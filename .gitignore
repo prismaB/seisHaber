@@ -26,3 +26,7 @@ tokens/
 .aws/
 
 .worktrees/
+node_modules/
+apps/*/dist/
+apps/*/node_modules/
+*.tsbuildinfo
