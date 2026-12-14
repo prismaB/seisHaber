@@ -7,5 +7,5 @@ import { openApiDocument } from './openapi.js';
 export class SystemController {
  @Get('openapi.json') async openapi(@Req() r:Request){await user(r,['ADMIN']);return openApiDocument;}
  @Get('health') async health(){try{await db.$queryRaw`SELECT 1`;return {status:'ok'};}catch{throw new ServiceUnavailableException('Veritabanı kullanılamıyor.');}}
- @Get('settings') async settings(@Req() r:Request){await user(r);return {xConfigured:!!process.env.X_BEARER_TOKEN,summarizationAvailable:false,summarizationReason:'Uygun özetleme sağlayıcısı yapılandırılmadı.'};}
+ @Get('settings') async settings(@Req() r:Request){await user(r);return {xConfigured:false,summarizationAvailable:false,summarizationReason:'Uygun özetleme sağlayıcısı yapılandırılmadı.'};}
 }

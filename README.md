@@ -1,5 +1,7 @@
 # seisHaber V2
 
+Türkçe kurulum, ilk yönetici oluşturma, kullanıcı yönetimi ve şematik dosya rehberi: [Kullanım rehberi](docs/KULLANIM_REHBERI.md).
+
 Private Turkish editorial workspace for authorized SEIS University Club IT members. V2 uses a pnpm workspace with NestJS, Prisma/MySQL and React/Vite. The approved UI follows Linear's compact dark application layout. There is no public registration or public news feed.
 
 ## Structure
@@ -55,7 +57,7 @@ corepack pnpm build
 
 ## Integrations and limitations
 
-No X accounts are enabled by default. Supply authorized `X_BEARER_TOKEN` server-side and verify account permissions, budget, storage and deletion requirements before live collection. X access is billed and is not assumed free. Official references and compatibility notes are in `docs/INTEGRATIONS.md`. Live X access has not been verified without owner credentials.
+Ars Technica All News (https://arstechnica.com/feed/) is the only active feed. The scheduler checks every minute and collects hourly. Run `corepack pnpm --filter @seishaber/api exec tsx src/collect-ars.ts` for an immediate collection. X is disabled even if credentials exist. Apply the new migration before starting. Existing accounts retain email login. New members sign in with their username and must change the initial password. Only user management appears under administration.
 
 Gemini remains disabled pending eligibility and provider requirements. No eligible local summarizer has been established; unavailable summarization is shown explicitly. Test summaries must never be displayed as production output.
 

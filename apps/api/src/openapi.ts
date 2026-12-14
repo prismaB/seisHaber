@@ -12,9 +12,9 @@ const page = (name: string): Schema => object({ items: { type: 'array', items: r
 const parameter = (name: string, schema: Schema = text, location = 'query') => ({ name, in: location, required: location === 'path', schema });
 const paging = [parameter('page', { type: 'integer', minimum: 1 }), parameter('pageSize', { type: 'integer', minimum: 1, maximum: 100 })];
 const schemas = {
-  User: object({ id, email: text, name: text, clubPosition: text, role, active: boolean, createdAt: date }),
+  User: object({ id, username: {...text,nullable:true}, mustChangePassword:boolean, email: {...text,nullable:true}, name: text, clubPosition: text, role, active: boolean, createdAt: date }),
   Source: object({ id, externalId: text, username: text, displayName: text, accountUrl: text, enabled: boolean, intervalMinutes: integer, lastAttemptAt: date, lastSuccessAt: date, lastError: text, createdAt: date, updatedAt: date }),
-  News: object({ id, externalPostId: text, sourceId: id, content: text, url: text, publishedAt: date, collectedAt: date, status, saved: boolean, source: ref('Source') }),
+  News: object({ id, title:{...text,nullable:true}, externalPostId: text, sourceId: id, content: text, url: text, publishedAt: date, collectedAt: date, status, saved: boolean, source: ref('Source') }),
   Summary: object({ id, newsId: id, title: text, body: text, editedTitle: text, editedBody: text, provider: text, version: text, createdBy: id, createdAt: date, updatedAt: date, news: ref('News') }),
   Job: object({ id, newsId: id, createdBy: id, status: { type: 'string', enum: ['PENDING', 'PROCESSING', 'COMPLETED', 'FAILED'] }, error: text, createdAt: date, updatedAt: date }),
   Run: object({ id, sourceId: id, status: text, startedAt: date, finishedAt: date, fetchedCount: integer, insertedCount: integer, duplicateCount: integer, error: text }),
@@ -30,7 +30,7 @@ function route(path: string, method: string, summary: string, response: Schema, 
   paths[path] ??= {};
   paths[path][method] = { summary, security: publicRoute ? [] : [{ session: [] }], parameters: [...(path.includes('{id}') ? [parameter('id', id, 'path')] : []), ...parameters, ...(!publicRoute && method !== 'get' ? [parameter('X-CSRF-Token', text, 'header')] : [])], responses, ...(body ? { requestBody: { required: true, content: { 'application/json': { schema: body } } } } : {}) };
 }
-route('/auth/login', 'post', 'Log in; requires configured Origin header', ref('Session'), object({ email: text, password: text }, ['email', 'password']), [], true);
+route('/auth/login', 'post', 'Log in; requires configured Origin header', ref('Session'), object({ username:text, email:text, password:text }, ['password']), [], true);
 route('/auth/me', 'get', 'Current authenticated user and CSRF token', ref('Session'));
 route('/auth/logout', 'post', 'Destroy current session', object({ ok: boolean }));
 route('/auth/change-password', 'post', 'Change password and revoke sessions', object({ ok: boolean }), object({ currentPassword: text, newPassword: { type: 'string', minLength: 12, maxLength: 128 } }, ['currentPassword', 'newPassword']));
@@ -43,13 +43,13 @@ route('/summaries/{id}', 'get', 'Summary detail', ref('Summary'));
 route('/summaries/{id}', 'patch', 'Editor: edit prepared summary', ref('Summary'), object({ editedTitle: text, editedBody: text }, ['editedTitle', 'editedBody']));
 route('/summarization-jobs/{id}', 'get', 'Persistent job state', ref('Job'));
 route('/sources', 'get', 'Administrator: list sources', page('Source'));
-route('/sources', 'post', 'Administrator: validate X identity and add source', ref('Source'), object({ username: { type: 'string', pattern: '^[A-Za-z0-9_]{1,15}$' }, intervalMinutes: { type: 'integer', minimum: 15, maximum: 10080 } }, ['username']));
+route('/sources', 'post', 'X source creation disabled', ref('Source'), object({ username: { type: 'string', pattern: '^[A-Za-z0-9_]{1,15}$' }, intervalMinutes: { type: 'integer', minimum: 15, maximum: 10080 } }, ['username']));
 route('/sources/{id}', 'patch', 'Administrator: configure collection', ref('Source'), object({ enabled: boolean, intervalMinutes: { type: 'integer', minimum: 15, maximum: 10080 } }));
-route('/sources/{id}/collect', 'post', 'Administrator: bounded manual collection', ref('Run'));
+route('/sources/{id}/collect', 'post', 'X collection disabled', ref('Run'));
 route('/collection/runs', 'get', 'Administrator: recent collection history', page('Run'));
 route('/collection/runs/{id}', 'get', 'Administrator: collection result', ref('Run'));
 route('/users', 'get', 'Administrator: list members', page('User'));
-route('/users', 'post', 'Administrator: create member', ref('User'), object({ email: text, password: { type: 'string', minLength: 12, maxLength: 128 }, name: text, clubPosition: text, role }, ['email', 'password', 'name', 'clubPosition', 'role']));
+route('/users', 'post', 'Administrator: create member', ref('User'), object({ username: text, password: { type: 'string', minLength: 12, maxLength: 128 }, name: text, clubPosition: text, role }, ['username', 'password', 'name', 'clubPosition', 'role']));
 route('/users/{id}', 'patch', 'Administrator: edit member; self permission changes prohibited', ref('User'), object({ name: text, clubPosition: text, role, active: boolean }));
 route('/users/{id}/revoke-sessions', 'post', 'Administrator: revoke member sessions', object({ ok: boolean }));
 route('/activity', 'get', 'Administrator: recent immutable activity', page('Activity'));

@@ -16,6 +16,11 @@ async function bootstrap(){
  const app=await NestFactory.create(AppModule);
  if(trustProxy==='true')app.getHttpAdapter().getInstance().set('trust proxy',1);
  app.use(helmet());
+ app.use((req:any,res:any,next:()=>void)=>{
+  const started=Date.now();
+  res.on('finish',()=>console.info(JSON.stringify({timestamp:new Date().toISOString(),method:req.method,path:req.path,status:res.statusCode,durationMs:Date.now()-started})));
+  next();
+ });
  const attempts=new Map<string,{count:number,until:number}>();
  app.use((req:any,res:any,next:()=>void)=>{if(req.path==='/api/auth/login'){const key=req.ip??'unknown',now=Date.now();let entry=attempts.get(key);if(!entry||entry.until<now){entry={count:0,until:now+900000};attempts.set(key,entry);}if(++entry.count>20)return res.status(429).json({message:'Çok fazla giriş denemesi. Daha sonra tekrar deneyin.'});if(attempts.size>10000)for(const [k,v] of attempts)if(v.until<now)attempts.delete(k);}next();});
  app.use(session({secret,store:new Store(),resave:false,saveUninitialized:false,cookie:{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'strict',maxAge:28800000}}));

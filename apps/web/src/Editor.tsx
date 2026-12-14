@@ -1,3 +1,132 @@
-import {SourceHistory} from './SourceHistory';
-import {date,text,type RecordItem} from './api';
-export function Editor({resource,item,save,extra,readOnly}:{resource:string;item:RecordItem|null;save:(body:unknown)=>void;extra:(action:string)=>void;readOnly:boolean}){const fields=resource==='users'?['name','clubPosition',...(!item?['email','password']:[])]:resource==='sources'?item?['intervalMinutes']:['username','intervalMinutes']:resource==='summaries'?['editedTitle','editedBody']:[];const labels:Record<string,string>={name:'Ad soyad',clubPosition:'Kulüp pozisyonu',email:'E-posta',password:'İlk parola',username:'X kullanıcı adı',intervalMinutes:'Toplama aralığı (dakika)',editedTitle:'Başlık',editedBody:'Özet'};return <form onSubmit={e=>{e.preventDefault();const data:Record<string,unknown>=Object.fromEntries(new FormData(e.currentTarget));if(data.intervalMinutes)data.intervalMinutes=Number(data.intervalMinutes);if(data.active)data.active=data.active==='true';if(resource==='users'&&item&&(data.active===false||data.role!==item.role)&&!confirm('Kullanıcının erişim yetkileri değiştirilsin mi?'))return;if(data.enabled)data.enabled=data.enabled==='true';save(data)}}><h2>{item?'Kayıt ayrıntısı':'Yeni kayıt'}</h2>{fields.map(field=><label key={field}>{labels[field]}{field==='editedBody'?<textarea name={field} defaultValue={text(item?.[field]||item?.body)} readOnly={readOnly}/>:<input name={field} type={field==='password'?'password':field==='intervalMinutes'?'number':'text'} min={1} required defaultValue={text(item?.[field]|| (field==='editedTitle'?item?.title:''))||(field==='intervalMinutes'?String(item?.intervalMinutes??15):'')} readOnly={readOnly}/>}</label>)}{resource==='users'&&<><label>Yetki<select name="role" defaultValue={text(item?.role)||'VIEWER'}><option value="VIEWER">Görüntüleyici</option><option value="EDITOR">Editör</option><option value="ADMIN">Yönetici</option></select></label>{item&&<label>Hesap durumu<select name="active" defaultValue={String(item.active)}><option value="true">Etkin</option><option value="false">Devre dışı</option></select></label>}</>}{resource==='sources'&&item&&<><label>Kaynak durumu<select name="enabled" defaultValue={String(item.enabled)}><option value="true">Etkin</option><option value="false">Devre dışı</option></select></label><p>{text(item.lastError)}</p><SourceHistory sourceId={item.id}/><button type="button" onClick={()=>extra('collect')}>Şimdi topla</button></>}{fields.length>0&&!readOnly&&<button className="primary">Kaydet</button>}{resource==='users'&&item&&<button type="button" onClick={()=>{if(confirm('Bu kullanıcının tüm oturumları kapatılsın mı?'))extra('revoke-sessions')}}>Oturumları kapat</button>}{resource==='activity'&&item&&<><p>İşlem: {text(item.action)}</p><p>Kaynak: {text(item.targetType)} · {text(item.targetId)}</p><p>{date(item.createdAt)}</p><p>İşlemi yapan: {text((item.user as Record<string,unknown>)?.name)||'Sistem'}</p></>}{resource==='summaries'&&item&&<><p>{text(item.provider)} · {text(item.version)} · {date(item.createdAt)}</p>{text((item.news as Record<string,unknown>)?.url).startsWith('https://x.com/')&&<p><a href={text((item.news as Record<string,unknown>).url)} target="_blank" rel="noreferrer">Orijinal gönderi</a></p>}<button type="button" onClick={()=>navigator.clipboard.writeText(text(item.editedTitle||item.title)+'\n\n'+text(item.editedBody||item.body))}>Metni kopyala</button></>}</form>}
+import { date, text, label, type RecordItem } from "./api";
+
+type Props = {
+  resource: string;
+  item: RecordItem | null;
+  readOnly: boolean;
+  save: (body: unknown) => void;
+};
+
+export function Editor({ resource, item, save, readOnly }: Props) {
+  if (resource === "users") {
+    if (item)
+      return (
+        <>
+          <h2>{text(item.name)}</h2>
+          <p>
+            {text(item.username) || text(item.email)} ·{" "}
+            {text(item.clubPosition)}
+          </p>
+          <p>
+            {label(item.role)} · {item.active ? "Etkin" : "Devre dışı"}
+          </p>
+          {!!item.active && !readOnly && (
+            <button
+              onClick={() => {
+                if (
+                  confirm(
+                    "Hesap devre dışı bırakılsın ve tüm oturumları kapatılsın mı?",
+                  )
+                )
+                  save({ active: false });
+              }}
+            >
+              Devre dışı bırak
+            </button>
+          )}
+        </>
+      );
+    return (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          save(Object.fromEntries(new FormData(e.currentTarget)));
+        }}
+      >
+        <h2>Kullanıcı ekle</h2>
+        <label>
+          Görünen ad
+          <input name="name" maxLength={120} required />
+        </label>
+        <label>
+          Kullanıcı adı
+          <input name="username" maxLength={64} autoComplete="off" required />
+        </label>
+        <label>
+          İlk parola
+          <input
+            name="password"
+            type="password"
+            autoComplete="new-password"
+            minLength={12}
+            maxLength={128}
+            required
+          />
+        </label>
+        <label>
+          Kulüp pozisyonu
+          <input name="clubPosition" maxLength={120} required />
+        </label>
+        <label>
+          Yetki
+          <select name="role" defaultValue="VIEWER">
+            <option value="VIEWER">Görüntüleyici</option>
+            <option value="EDITOR">Editör</option>
+            <option value="ADMIN">Yönetici</option>
+          </select>
+        </label>
+        <button className="primary">Kaydet</button>
+      </form>
+    );
+  }
+  if (!item) return null;
+  const url = text((item.news as RecordItem)?.url);
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        save(Object.fromEntries(new FormData(e.currentTarget)));
+      }}
+    >
+      <h2>Özet ayrıntısı</h2>
+      <label>
+        Başlık
+        <input
+          name="editedTitle"
+          defaultValue={text(item.editedTitle || item.title)}
+          readOnly={readOnly}
+          required
+        />
+      </label>
+      <label>
+        Özet
+        <textarea
+          name="editedBody"
+          defaultValue={text(item.editedBody || item.body)}
+          readOnly={readOnly}
+          required
+        />
+      </label>
+      <p>
+        {text(item.provider)} · {text(item.version)} · {date(item.createdAt)}
+      </p>
+      {/^https:\/\/(arstechnica\.com|x\.com)\//.test(url) && (
+        <a href={url} target="_blank" rel="noreferrer">
+          Orijinal içeriği aç
+        </a>
+      )}
+      {!readOnly && <button className="primary">Kaydet</button>}
+      <button
+        type="button"
+        onClick={(e) => {
+          const data = new FormData(e.currentTarget.form!);
+          void navigator.clipboard.writeText(
+            data.get("editedTitle") + "\n\n" + data.get("editedBody"),
+          );
+        }}
+      >
+        Metni kopyala
+      </button>
+    </form>
+  );
+}

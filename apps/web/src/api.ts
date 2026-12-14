@@ -1,4 +1,4 @@
-export type User={id:string;name:string;email:string;clubPosition:string;role:'ADMIN'|'EDITOR'|'VIEWER';active:boolean};
+export type User={id:string;name:string;email:string|null;username:string|null;mustChangePassword:boolean;clubPosition:string;role:'ADMIN'|'EDITOR'|'VIEWER';active:boolean};
 export type RecordItem={id:string;[key:string]:unknown};
 export let csrfToken='';
 export async function api<T>(path:string,method='GET',body?:unknown):Promise<T>{
